@@ -133,11 +133,7 @@ class NovelCommentMatcher(
         }
             .chapters
             .fold(mutableMapOf<Double, SChapter>()) { byNumber, chapter ->
-                val parsed = ChapterRecognition.parseChapterNumber(
-                    novel.title,
-                    chapter.name,
-                    chapter.chapter_number.toDouble(),
-                )
+                val parsed = number(novel.title, chapter.name, chapter.chapter_number.toDouble())
                 // The first of a repeated number wins, which is the site's own newest copy.
                 byNumber.apply { putIfAbsent(parsed, chapter) }
             }
@@ -178,6 +174,15 @@ class NovelCommentMatcher(
             val disabled = preferences.disabledSources.get()
             sourceManager.getOnlineSources().filter { it.lang in languages && it.id.toString() !in disabled }
         }
+
+        /**
+         * The number a chapter's title gives, or [fallback] when it gives none.
+         *
+         * The title over the site's own number: a site that merged two chapters numbers everything
+         * after them one behind, while the titles keep the numbering every other site uses.
+         */
+        fun number(novelTitle: String, chapterName: String, fallback: Double): Double =
+            ChapterRecognition.parseChapterNumber(novelTitle, chapterName).takeIf { it >= 0 } ?: fallback
 
         fun sameTitle(a: String, b: String): Boolean = normalize(a).let { it.isNotEmpty() && it == normalize(b) }
 

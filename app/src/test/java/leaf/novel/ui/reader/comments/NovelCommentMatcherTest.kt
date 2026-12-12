@@ -139,6 +139,18 @@ class NovelCommentMatcherTest {
         other.chapterFetches.get() shouldBe 1
     }
 
+    /** A site that merged two chapters numbers the rest one behind, while their titles keep counting. */
+    @Test
+    fun `numbers a chapter by its title when the site's own number drifts`() = runBlocking<Unit> {
+        val drifted = sourceChapter(179f, "/c/179").apply { name = "Chapter 181: Forming a Team" }
+        val other = FakeCommentSource(id = 2L, respond = empty).apply { chapters = { listOf(drifted) } }
+        val matcher = NovelCommentMatcher(NovelCommentCache(), NovelCommentCache()) { listOf(other) }
+
+        matcher.chapter(other, novel("Wizard World"), 181.0)?.url shouldBe "/c/179"
+        NovelCommentMatcher.number("Wizard World", drifted.name, 179.0) shouldBe 181.0
+        NovelCommentMatcher.number("Wizard World", "Forming a Team", 179.0) shouldBe 179.0
+    }
+
     /**
      * A site that pages its table of contents would otherwise be walked end to end — over a hundred
      * requests for a long novel — to find one chapter.

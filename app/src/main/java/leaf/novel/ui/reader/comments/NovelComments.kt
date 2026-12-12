@@ -1136,7 +1136,12 @@ class NovelComments(
             commentScope == NovelCommentScope.NOVEL -> NovelCommentTarget(novel)
             chapter == null -> null
             own -> NovelCommentTarget(novel, chapter.toSChapter())
-            else -> matcher?.chapter(source, novel, chapter.chapterNumber)?.let { NovelCommentTarget(novel, it) }
+            else -> matcher?.chapter(
+                source,
+                novel,
+                NovelCommentMatcher.number(novel.title, chapter.name, chapter.chapterNumber),
+            )
+                ?.let { NovelCommentTarget(novel, it) }
         }
     }
 
