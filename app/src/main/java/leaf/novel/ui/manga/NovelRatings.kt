@@ -110,7 +110,7 @@ class NovelRatings(
                 withContext(Dispatchers.IO) {
                     source.getMangaUpdate(novel, emptyList(), fetchDetails = true, fetchChapters = false)
                 }
-            }.manga.novelRating
+            }.manga().novelRating
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             // Any throwable, not only exceptions: an extension built against a newer app fails with a

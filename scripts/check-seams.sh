@@ -41,7 +41,7 @@ app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/browse/BrowseSourceScreen
 app/src/main/java/eu/kanade/domain/source/interactor/GetEnabledSources.kt
 data/src/main/sqldelight/tachiyomi/data/manga.sq
 data/src/main/sqldelight/tachiyomi/view/libraryView.sq
-data/src/main/sqldelight/tachiyomi/migrations/20.sqm
+data/src/main/sqldelight/tachiyomi/migrations/23.sqm
 data/src/main/java/tachiyomi/data/DatabaseBindings.kt
 data/src/main/java/tachiyomi/data/backup/RestoreRepositoryImpl.kt
 domain/src/main/java/tachiyomi/domain/manga/model/Manga.kt
@@ -65,6 +65,7 @@ gradle/build-logic/src/main/kotlin/mihon/gradle/BuildConfig.kt
 
 BUILD_ENV="
 gradle/gradle-daemon-jvm.properties
+.github/workflows/build.yml
 .gitignore
 "
 
@@ -73,7 +74,7 @@ gradle/gradle-daemon-jvm.properties
 SCHEMA_OWNED="
 data/src/main/sqldelight/tachiyomi/data/manga.sq
 data/src/main/sqldelight/tachiyomi/view/libraryView.sq
-data/src/main/sqldelight/tachiyomi/migrations/20.sqm
+data/src/main/sqldelight/tachiyomi/migrations/23.sqm
 "
 
 # Upstream migrations are never renamed or edited: the fork's one migration always comes after them.

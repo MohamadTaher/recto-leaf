@@ -16,6 +16,7 @@ import leaf.novel.api.NovelCommentScope
 import leaf.novel.api.NovelCommentSource
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.source.service.SourceManager
 import java.util.concurrent.ConcurrentHashMap
@@ -129,9 +130,8 @@ class NovelCommentMatcher(
 
     private suspend fun fetchChapters(source: Source, novel: SManga): Map<Double, SChapter> =
         withCommentTimeout(timeout) {
-            source.getMangaUpdate(novel, emptyList(), fetchDetails = false, fetchChapters = true)
+            source.getMangaUpdate(novel, emptyList(), fetchDetails = false, fetchChapters = true).chapters()
         }
-            .chapters
             .fold(mutableMapOf<Double, SChapter>()) { byNumber, chapter ->
                 val parsed = number(novel.title, chapter.name, chapter.chapter_number.toDouble())
                 // The first of a repeated number wins, which is the site's own newest copy.
@@ -182,7 +182,8 @@ class NovelCommentMatcher(
          * after them one behind, while the titles keep the numbering every other site uses.
          */
         fun number(novelTitle: String, chapterName: String, fallback: Double): Double =
-            ChapterRecognition.parseChapterNumber(novelTitle, chapterName).takeIf { it >= 0 } ?: fallback
+            ChapterRecognition.parseChapterNumbers(novelTitle, listOf(Chapter.create().copy(name = chapterName)))
+                .single().chapter?.let(ChapterRecognition::toDouble) ?: fallback
 
         fun sameTitle(a: String, b: String): Boolean = normalize(a).let { it.isNotEmpty() && it == normalize(b) }
 

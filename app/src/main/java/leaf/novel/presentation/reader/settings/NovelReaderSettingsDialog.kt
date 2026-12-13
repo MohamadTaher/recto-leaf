@@ -30,6 +30,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -406,12 +407,14 @@ private fun ColumnScope.VisualPage(
     // Only for the slot being used, and inline rather than in a sheet of its own: the page behind
     // this dialog is already drawn in the theme being edited, so it is the preview.
     novelTheme.slot?.let(novelReaderPreferences.customThemes::getOrNull)?.let { custom ->
-        val customName by custom.name.collectAsState()
-        TextItem(
-            label = stringResource(MR.strings.leaf_novel_reader_custom_theme_name),
-            value = customName,
-            onChange = { custom.name.set(it) },
-        )
+        // Keyed to the slot: the field only reads its first value, and each slot has its own name.
+        key(novelTheme.slot) {
+            TextItem(
+                label = stringResource(MR.strings.leaf_novel_reader_custom_theme_name),
+                initialValue = remember { custom.name.get() },
+                onChange = { custom.name.set(it) },
+            )
+        }
 
         SectionHeading(MR.strings.leaf_novel_reader_custom_background)
         ThemeColorPicker(custom.background)

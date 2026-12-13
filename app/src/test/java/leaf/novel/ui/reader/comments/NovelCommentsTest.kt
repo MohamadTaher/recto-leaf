@@ -479,12 +479,12 @@ class NovelCommentsTest {
         val scope = confinedScope()
         try {
             val comments = shared(scope, own, other, commentScope = NovelCommentScope.CHAPTER)
-            comments.setChapter(chapter(1).copy(name = "Chapter 11", chapterNumber = 11.0))
+            comments.setChapter(chapter(1).copy(name = "Chapter 11", number = "11"))
             waitFor("both sources") { comments.state.value.roots.size == 2 }
             comments.state.value.roots.map { it.body } shouldBe listOf("own", "theirs-/theirs/11")
 
             // A chapter the other site does not have is an empty thread there, not a request.
-            comments.setChapter(chapter(2).copy(name = "Chapter 40", chapterNumber = 40.0))
+            comments.setChapter(chapter(2).copy(name = "Chapter 40", number = "40"))
             waitFor("the next chapter") {
                 comments.state.value.origins.all { !it.loading } && comments.state.value.roots.isNotEmpty()
             }
@@ -764,7 +764,7 @@ class NovelCommentsTest {
         val scope = confinedScope()
         try {
             val comments = shared(scope, own, other, commentScope = NovelCommentScope.CHAPTER)
-            comments.setChapter(chapter(1).copy(name = "Chapter 12", chapterNumber = 12.0))
+            comments.setChapter(chapter(1).copy(name = "Chapter 12", number = "12"))
             waitFor("the first load") {
                 other.chapterFetches.get() == 1 && comments.state.value.origins.all { !it.loading } &&
                     comments.state.value.roots.isNotEmpty()
