@@ -232,7 +232,7 @@ class NovelImporter(
         val manga = networkToLocalManga(sManga.toDomainManga(LocalNovelSource.ID))
         updateManga.await(MangaUpdate(manga.id) { isNovel = true })
 
-        updateMangaFromRemote(manga, fetchDetails = true, fetchChapters = true, manualFetch = true)
+        updateMangaFromRemote(manga, updateDetails = true, updateChapters = true, manualFetch = true)
             .onFailure { logcat(LogPriority.WARN, it) { "Could not refresh $folderName after import" } }
 
         return NovelImportResult.Success(mangaId = manga.id, title = folderName)
