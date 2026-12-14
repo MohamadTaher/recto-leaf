@@ -800,7 +800,7 @@ private const val CHAPTER_SECURITY = """
 """
 
 /**
- * Reports the titled section at the top of the viewport and accepts the commands that move the
+ * Reports the titled section being read and accepts the commands that move the
  * window of loaded chapters around it: append, prepend, seek, keep and the comments under each. The
  * generated document's CSP permits this nonce-bearing script and refuses every script from book
  * content, so the bridge stays app-owned without depending on a recent WebView feature.
@@ -810,9 +810,13 @@ private const val CHAPTER_OBSERVER_SCRIPT = """
       const chapters = () => Array.from(document.querySelectorAll('[data-leaf-chapter]'));
       let scheduled = false;
 
-      /** Which section the top of the viewport is in, which every measurement is relative to. */
+      /**
+       * Which section is being read, which every measurement is relative to: the last one whose
+       * title has reached the middle of the viewport. The top edge would only change chapters once
+       * the whole title had scrolled away, long after the reader started on the new one.
+       */
       const activeIn = all => {
-        const probe = window.scrollY + 1;
+        const probe = window.scrollY + window.innerHeight / 2;
         let position = 0;
         for (let i = 1; i < all.length && all[i].offsetTop <= probe; i++) position = i;
         return position;
