@@ -649,4 +649,18 @@ class NovelReaderCssTest {
             document.select("[${NovelSpeech.BLOCK_ATTRIBUTE}=${position.block}]").single().text() shouldBe position.text
         }
     }
+
+    @Test
+    fun `a chapter's name drops its number however the title spells it`() {
+        NovelReaderCss.chapterName("Chapter 1: Nightmare Begins") shouldBe "Nightmare Begins"
+        NovelReaderCss.chapterName("Chapter 3188 Lost Soul") shouldBe "Lost Soul"
+        NovelReaderCss.chapterName("Ch. 12 - The Return") shouldBe "The Return"
+        NovelReaderCss.chapterName("Volume 2 Chapter 5: Ash") shouldBe "Ash"
+    }
+
+    @Test
+    fun `a title that is only its number or has none is left whole`() {
+        NovelReaderCss.chapterName("Chapter 12") shouldBe "Chapter 12"
+        NovelReaderCss.chapterName("Prologue") shouldBe "Prologue"
+    }
 }

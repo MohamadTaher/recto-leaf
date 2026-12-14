@@ -264,7 +264,7 @@ object NovelReaderCss {
     private fun chapterHeading(title: String?): String {
         val text = title?.trim().orEmpty()
         if (text.isEmpty()) return ""
-        val match = CHAPTER_NUMBER.matchEntire(text)?.takeIf { it.groupValues[2].isNotBlank() }
+        val match = numberedTitle(text)
         val number = match?.groupValues?.get(1)
             ?.let { """<span class="$CHAPTER_NUMBER_CLASS">${escapeHtml(it)}</span> """ }
             .orEmpty()
@@ -272,6 +272,18 @@ object NovelReaderCss {
         // The space keeps the two apart where the publisher's styles, not ours, lay them out.
         return """<div class="$CHAPTER_TITLE_CLASS">$number<span class="$CHAPTER_NAME_CLASS">$name</span></div>"""
     }
+
+    /**
+     * A chapter's title without its number, as the heading above its text sets it apart: "Chapter
+     * 12: The Return" is "The Return". A title that is only a number is left whole.
+     */
+    fun chapterName(title: String): String {
+        val text = title.trim()
+        return numberedTitle(text)?.groupValues?.get(2)?.trim() ?: text
+    }
+
+    private fun numberedTitle(text: String): MatchResult? =
+        CHAPTER_NUMBER.matchEntire(text)?.takeIf { it.groupValues[2].isNotBlank() }
 
     private fun escapeHtml(text: String): String = text
         .replace("&", "&amp;")

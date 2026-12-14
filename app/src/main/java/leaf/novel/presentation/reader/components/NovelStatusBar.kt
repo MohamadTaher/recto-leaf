@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import leaf.novel.ui.reader.NovelReaderCss
 import leaf.novel.ui.reader.NovelStatusLine
 import leaf.novel.ui.reader.setting.NovelReaderColors
 import leaf.novel.ui.reader.setting.NovelStatusItem
@@ -106,8 +107,8 @@ fun NovelStatusBar(
         NovelStatusItem.BATTERY to battery?.let { "$it%" },
         NovelStatusItem.CLOCK to clock,
         NovelStatusItem.REMAINING_TIME to stringResource(MR.strings.leaf_novel_reader_minutes_left, minutesRemaining),
-        // The bar has little room, and "Chapter" in front of the number says nothing it does not.
-        NovelStatusItem.CHAPTER_NAME to chapterName.replace(CHAPTER_PREFIX, ""),
+        // The number is an item of its own, so the name is only the name.
+        NovelStatusItem.CHAPTER_NAME to NovelReaderCss.chapterName(chapterName),
         NovelStatusItem.POSITION_IN_CHAPTER to "(${screens.current}/${screens.total})",
         NovelStatusItem.CHAPTER_NUMBER to "$chapterNumber/$chapterCount",
         NovelStatusItem.CHAPTER_PERCENT to "$chapterPercent%",
@@ -347,8 +348,6 @@ private fun clockText(): String {
 
 /** Thick enough to read as a fill at a glance, thin enough to still be the bar's edge. */
 private val PROGRESS_HEIGHT = 2.dp
-
-private val CHAPTER_PREFIX = Regex("""^\s*(chapter|ch\.?)\s*(?=\d)""", RegexOption.IGNORE_CASE)
 
 /** A move bigger than this is a jump the fill glides over; anything smaller is the page scrolling. */
 private const val JUMP = 0.02f
