@@ -3,6 +3,7 @@ package leaf.novel.presentation.reader.components
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Rect
+import android.os.SystemClock
 import android.view.ActionMode
 import android.view.GestureDetector
 import android.view.Menu
@@ -59,8 +60,15 @@ private class NovelWebView(context: Context) : WebView(context) {
     var onScroll: ((offset: Int, range: Int) -> Unit)? = null
     var onManualNavigation: (() -> Unit)? = null
 
+    /** When a finger last moved the page, so a scroll can be told from the document moving it. */
+    var lastDrag = 0L
+        private set
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_MOVE) onManualNavigation?.invoke()
+        if (event.actionMasked == MotionEvent.ACTION_MOVE) {
+            lastDrag = SystemClock.uptimeMillis()
+            onManualNavigation?.invoke()
+        }
         return super.onTouchEvent(event)
     }
 
@@ -424,6 +432,9 @@ fun NovelChapterWebView(
                     applyStylesheet = ::applyStylesheet,
                 )
                 onScroll = { offset, range ->
+                    // A drag or the fling after it. Chapters and comments added above the reader
+                    // move the page too, to keep the words still, and are not the reader scrolling.
+                    if (SystemClock.uptimeMillis() - lastDrag < FLING_MS) controller.dragScrolls++
                     if (!continuous) {
                         controller.screens = NovelStatusLine.screens(offset, range, viewportExtent)
                         controller.progress = NovelWebViewController.ChapterFraction(
@@ -579,6 +590,9 @@ private fun WebView.configure(backgroundColor: Int) {
     setBackgroundColor(backgroundColor)
     overScrollMode = View.OVER_SCROLL_NEVER
     isHorizontalScrollBarEnabled = false
+    // The view's own bar measures every chapter loaded around this one; NovelScrollIndicator
+    // measures the chapter being read.
+    isVerticalScrollBarEnabled = false
 }
 
 @SuppressLint("ClickableViewAccessibility")
@@ -986,3 +1000,6 @@ private const val HEIGHT_POLL_INTERVAL_MS = 50L
  * asking for the next one, not to make the reader work for the page turn.
  */
 private const val PAST_EDGE_DP = 24f
+
+/** Longer than a fling runs on after the finger lifts. */
+private const val FLING_MS = 2_000L

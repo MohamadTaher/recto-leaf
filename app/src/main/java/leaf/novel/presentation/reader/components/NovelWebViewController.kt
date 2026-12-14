@@ -3,6 +3,7 @@ package leaf.novel.presentation.reader.components
 import android.webkit.WebView
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import leaf.novel.ui.reader.NovelSpeech
@@ -162,6 +163,10 @@ class NovelWebViewController {
         internal set
 
     data class ChapterFraction(val chapterId: Long?, val fraction: Float)
+
+    /** Counts the page's moves under the reader's finger, for what shows only while they scroll. */
+    var dragScrolls: Int by mutableIntStateOf(0)
+        internal set
 
     /**
      * Marks one search result and brings it into view, with the same mark speech uses.

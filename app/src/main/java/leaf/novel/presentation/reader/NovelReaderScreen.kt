@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -73,6 +74,7 @@ import leaf.novel.presentation.reader.comments.NovelCommentsSheet
 import leaf.novel.presentation.reader.comments.prefetchCommentMedia
 import leaf.novel.presentation.reader.components.NovelChapterWebView
 import leaf.novel.presentation.reader.components.NovelImageDialog
+import leaf.novel.presentation.reader.components.NovelScrollIndicator
 import leaf.novel.presentation.reader.components.NovelStatusBar
 import leaf.novel.presentation.reader.components.NovelStatusBarHeight
 import leaf.novel.presentation.reader.components.NovelTiltPageTurns
@@ -637,15 +639,16 @@ fun NovelReaderScreen(
             else -> {
                 val startIndex = state.chapters.indexOfFirst { it.id == documentStartChapterId }
                 if (chapter != null && startIndex >= 0) {
+                    val contentInset = bottomPanelHeight.takeIf { it > 0.dp }
+                        ?: NovelStatusBarHeight.takeIf { showStatusBar }
+                        ?: 0.dp
                     key(documentStartChapterId, paged) {
                         ChapterContent(
                             viewModel = viewModel,
                             startIndex = startIndex,
                             // The bar is permanent where the indicators it replaced were a floating
                             // label, so the page gives up the space rather than running underneath it.
-                            bottomInset = bottomPanelHeight.takeIf { it > 0.dp }
-                                ?: NovelStatusBarHeight.takeIf { showStatusBar }
-                                ?: 0.dp,
+                            bottomInset = contentInset,
                             publisherFormatting = publisherFormatting,
                             style = style,
                             colors = colors,
@@ -713,6 +716,16 @@ fun NovelReaderScreen(
                             onExternalLink = { uriHandler.openUri(it) },
                         )
                     }
+                    NovelScrollIndicator(
+                        scrolls = { webViewController.dragScrolls },
+                        fraction = { chapterFraction(chapter.id) },
+                        screens = { webViewController.screens.total },
+                        color = Color(colors.foreground),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .fillMaxHeight()
+                            .padding(bottom = contentInset),
+                    )
                 }
             }
         }
