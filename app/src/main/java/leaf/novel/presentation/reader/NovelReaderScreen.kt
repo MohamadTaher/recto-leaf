@@ -1238,15 +1238,26 @@ private fun ChapterContent(
                 viewAll = stringResource(MR.strings.leaf_novel_comments_view_all),
                 load = stringResource(MR.strings.leaf_novel_comments_load),
                 spoiler = stringResource(MR.strings.leaf_novel_comments_spoiler),
+                replies = { count ->
+                    if (count == 1) {
+                        context.stringResource(MR.strings.leaf_novel_comments_one_reply, count)
+                    } else {
+                        context.stringResource(MR.strings.leaf_novel_comments_replies, count)
+                    }
+                },
             )
             val showAvatars by viewModel.novelReaderPreferences.commentsShowAvatars.collectAsState()
             // Every picture and avatar fetched as its page of comments lands, preview or not, so the
-            // sheet and the preview draw from the cache rather than each starting its own fetch.
+            // sheet and the preview draw from the cache rather than each starting its own fetch. Off
+            // the main thread: finding them parses every comment, and doing that there each time a
+            // chapter's comments changed froze the page for most of a second at every chapter turn.
             LaunchedEffect(showAvatars) {
                 val seen = HashSet<String>()
-                viewModel.comments.chapters.collect { threads ->
-                    threads.values.forEach {
-                        prefetchCommentMedia(context, it.roots, showAvatars, viewModel.comments::referer, seen)
+                withContext(Dispatchers.Default) {
+                    viewModel.comments.chapters.collect { threads ->
+                        threads.values.forEach {
+                            prefetchCommentMedia(context, it.roots, showAvatars, viewModel.comments::referer, seen)
+                        }
                     }
                 }
             }
@@ -1268,7 +1279,8 @@ private fun ChapterContent(
                                 spoilerGuard.get(),
                                 showAvatars,
                                 viewModel.comments::referer,
-                            )
+                                viewModel.comments::siteName,
+                            ) { comment -> viewModel.comments.previewCounts(id, comment) }
                         }
                             ?.let { id to it }
                     }

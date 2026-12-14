@@ -35,6 +35,7 @@ import leaf.novel.presentation.reader.comments.commentMediaResponse
 import leaf.novel.ui.reader.NovelReaderCss
 import leaf.novel.ui.reader.NovelSpeech
 import leaf.novel.ui.reader.NovelStatusLine
+import leaf.novel.ui.reader.comments.NovelCommentPreview
 import leaf.novel.ui.reader.loader.NovelEpubAssetServer
 import leaf.novel.ui.reader.loader.VIRTUAL_ORIGIN
 import leaf.novel.ui.reader.setting.NovelReaderSwipe
@@ -643,7 +644,10 @@ private fun NovelWebView.attachTapDetector(
                 // The hit test reports whatever the last touch landed on, so an illustration can
                 // claim its own tap before the grid underneath is ever consulted.
                 val hit = hitTestResult
-                if (tapImageEnabled()) {
+                // A picture in a chapter's comments is part of the card that opens the sheet, and
+                // the viewer can only open the book's own pictures anyway.
+                val commentMedia = hit.extra?.contains(NovelCommentPreview.MEDIA) == true
+                if (tapImageEnabled() && !commentMedia) {
                     val onImage = hit.type == WebView.HitTestResult.IMAGE_TYPE ||
                         hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
                     if (onImage) {

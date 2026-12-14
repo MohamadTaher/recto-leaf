@@ -53,9 +53,7 @@ import coil3.request.ImageRequest
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import leaf.novel.api.NovelComment
-import leaf.novel.ui.reader.comments.NovelCommentMarkup
 import leaf.novel.ui.reader.comments.NovelCommentPreview
-import leaf.novel.ui.reader.comments.NovelCommentReview
 import leaf.novel.ui.reader.loader.NovelEpubAssetServer
 import leaf.novel.ui.reader.loader.VIRTUAL_ORIGIN
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -242,6 +240,9 @@ private fun downloadRequest(
  * Fetches the pictures and avatars of [comments] and their replies as they arrive, so the sheet and
  * the preview under the chapter draw them at once rather than when they come on screen. A video GIF
  * is not an image Coil reads, so it still waits for the sheet.
+ *
+ * [seen] holds the comments and pictures already dealt with, so a thread that grows by a page has
+ * only its new comments parsed rather than every one of them again.
  */
 internal fun prefetchCommentMedia(
     context: Context,
@@ -252,11 +253,12 @@ internal fun prefetchCommentMedia(
 ) {
     val loader = SingletonImageLoader.get(context)
     fun visit(comment: NovelComment) {
-        if (!comment.deleted) {
-            val urls = NovelCommentMarkup.parse(NovelCommentReview.parse(comment.body).body).mapNotNull { it.image } +
+        if (!comment.deleted && seen.add(comment.id)) {
+            val site = referer(comment)
+            val urls = NovelCommentPreview.spans(comment, site).mapNotNull { it.image } +
                 listOfNotNull(comment.avatarUrl?.takeIf { avatars })
             urls.filter { !NovelCommentPreview.VIDEO.containsMatchIn(it.substringBefore('?')) && seen.add(it) }
-                .forEach { loader.enqueue(downloadRequest(context, it, referer(comment))) }
+                .forEach { loader.enqueue(downloadRequest(context, it, site)) }
         }
         comment.replies.forEach(::visit)
     }

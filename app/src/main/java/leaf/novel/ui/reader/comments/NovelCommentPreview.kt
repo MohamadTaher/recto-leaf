@@ -9,11 +9,13 @@ import leaf.novel.ui.reader.loader.VIRTUAL_ORIGIN
  * A chapter's best comments, written into the page under its last line the way Webnovel sets them.
  *
  * HTML rather than Compose because it has to scroll with the text, and the text is a WebView. It
- * is drawn the way the sheet draws a comment — the avatar, the name and the date on one line, four
- * lines of text, the pictures, the likes beneath — and the whole of it is one link that opens the
- * sheet, so nothing here has to be interactive. Pictures are asked for at [MEDIA], which the reader
- * answers from the same image cache the sheet draws from, so a picture is fetched once for both. The colours are the page's, set by the reader's
- * stylesheet, so a theme change repaints it with the text.
+ * is drawn the way the sheet draws a comment — the avatar, the name and the date on one line with
+ * the site it came from at the end, the text four lines at a time with its pictures between, the
+ * likes beneath — and the whole of it is one link that opens the sheet, pictures included, so
+ * nothing in it has to be interactive on its own. Pictures are asked for at [MEDIA], which the
+ * reader answers from the same image cache the sheet draws from, so a picture is fetched once for
+ * both. The colours are the page's, set by the reader's stylesheet, so a theme change repaints it
+ * with the text.
  */
 object NovelCommentPreview {
 
@@ -25,7 +27,12 @@ object NovelCommentPreview {
         val viewAll: String,
         val load: String,
         val spoiler: String,
+        /** Says how many replies a comment has, as "3 replies". */
+        val replies: (Int) -> String,
     )
+
+    /** A comment's votes and replies, counted as the sheet counts them. */
+    data class Counts(val likes: Int?, val dislikes: Int?, val replies: Int)
 
     /**
      * The preview for what [state] holds, empty for a chapter with nothing worth showing, or null
@@ -41,13 +48,16 @@ object NovelCommentPreview {
         spoilerGuard: Boolean,
         avatars: Boolean,
         referer: (NovelComment) -> String?,
+        /** The site a comment came from, or null where there is no telling. */
+        source: (NovelComment) -> String?,
+        counts: (NovelComment) -> Counts,
     ): String? {
         val top = state.roots
             .asSequence()
             .filterNot { it.deleted }
             // Sorted first, so only the comments that might be shown are parsed for their text.
             .sortedByDescending { it.score ?: 0 }
-            .map { it to spans(it) }
+            .map { it to spans(it, referer(it)) }
             .filter { (_, spans) -> spans.any { it.image != null || it.text.isNotBlank() } }
             .take(COUNT)
             .toList()
@@ -57,7 +67,18 @@ object NovelCommentPreview {
                 val now = System.currentTimeMillis()
                 top.forEach { (comment, spans) ->
                     val hidden = spoilerGuard || spans.any { it.spoiler }
-                    append(item(comment, if (hidden) null else spans, labels, now, avatars, referer(comment)))
+                    append(
+                        item(
+                            comment,
+                            if (hidden) null else spans,
+                            labels,
+                            now,
+                            avatars,
+                            referer(comment),
+                            source(comment),
+                            counts(comment),
+                        ),
+                    )
                 }
             }
             // Nothing worth a card: the chapter simply ends, and the bar's button is there to write one.
@@ -83,43 +104,62 @@ object NovelCommentPreview {
         now: Long,
         avatars: Boolean,
         referer: String?,
+        source: String?,
+        counts: Counts,
     ): String {
         val time = comment.postedAt.takeIf { it > 0 }
             ?.let {
                 " · " + escape(DateUtils.getRelativeTimeSpanString(it, now, DateUtils.MINUTE_IN_MILLIS).toString())
             }
             .orEmpty()
-        val likes = comment.score?.takeIf { it > 0 }
-            ?.let { """<div class="$LIKES">$THUMB_UP$it</div>""" }
+        // The sheet's row in brief: the votes there are, and the replies at the far end.
+        val votes = listOfNotNull(
+            counts.likes?.takeIf { it > 0 }?.let { """<span class="$VOTE">$THUMB_UP$it</span>""" },
+            counts.dislikes?.takeIf { it > 0 }?.let { """<span class="$VOTE">$THUMB_DOWN$it</span>""" },
+        ).joinToString("")
+        val replies = counts.replies.takeIf { it > 0 }
+            ?.let { """<span class="$REPLIES">${escape(labels.replies(it))}</span>""" }
             .orEmpty()
+        val likes = (votes + replies).takeIf { it.isNotEmpty() }?.let { """<div class="$LIKES">$it</div>""" }.orEmpty()
         val shown = if (spans == null) {
             """<div class="$TEXT $SPOILER">${escape(labels.spoiler)}</div>"""
         } else {
-            val text = spans.joinToString("") { it.text }.trim()
-                .takeIf { it.isNotEmpty() }
-                ?.let { """<div class="$TEXT">${escape(it)}</div>""" }
-                .orEmpty()
-            // A video GIF is left to the sheet: only pictures come out of the image cache.
-            val pictures = spans.mapNotNull { it.image }
-                .filterNot { VIDEO.containsMatchIn(it.substringBefore('?')) }
-                .joinToString("") { """<img class="$IMAGE" src="${src(it, referer)}" alt="">""" }
-            text + pictures.takeIf { it.isNotEmpty() }?.let { """<div class="$IMAGES">$it</div>""" }.orEmpty()
+            // In the sheet's order, a sticker between the words either side of it.
+            NovelCommentMarkup.blocks(spans).joinToString("") { block ->
+                when (block) {
+                    is NovelCommentBlock.Text -> block.spans.joinToString("") { it.text }.trim()
+                        .takeIf { it.isNotEmpty() }
+                        ?.let { """<div class="$TEXT">${escape(it)}</div>""" }
+                        .orEmpty()
+                    // A video GIF is left to the sheet: only pictures come out of the image cache.
+                    is NovelCommentBlock.Media ->
+                        block.urls
+                            .filterNot { VIDEO.containsMatchIn(it.substringBefore('?')) }
+                            .joinToString("") { """<img class="$IMAGE" src="${src(it, referer)}" alt="">""" }
+                            .takeIf { it.isNotEmpty() }
+                            ?.let { """<div class="$IMAGES">$it</div>""" }
+                            .orEmpty()
+                }
+            }
         }
         // The initial sits under the picture, as in the sheet, so one that never arrives leaves a letter.
         val portrait = comment.avatarUrl?.takeIf { avatars }
             ?.let { """<img src="${src(it, referer)}" alt="">""" }
             .orEmpty()
+        val site = source?.let { """<span class="$SOURCE">${escape(it)}</span>""" }.orEmpty()
         return """<div class="$ITEM">""" +
             """<div class="$AVATAR">${escape(comment.author.take(1).uppercase())}$portrait</div>""" +
-            """<div class="$MAIN"><div class="$META"><span class="$AUTHOR">${escape(
-                comment.author,
-            )}</span>$time</div>""" +
+            """<div class="$MAIN"><div class="$META"><span class="$BYLINE"><span class="$AUTHOR">""" +
+            """${escape(comment.author)}</span>$time</span>$site</div>""" +
             "$shown$likes</div></div>"
     }
 
-    /** The comment, with a review's rating line taken off as the sheet takes it off. */
-    private fun spans(comment: NovelComment): List<NovelCommentSpan> =
-        NovelCommentMarkup.parse(NovelCommentReview.parse(comment.body).body)
+    /**
+     * The comment, with a review's rating line taken off as the sheet takes it off, and read against
+     * its [site] as the sheet reads it, so a picture it links by path still loads.
+     */
+    fun spans(comment: NovelComment, site: String?): List<NovelCommentSpan> =
+        NovelCommentMarkup.parse(NovelCommentReview.parse(comment.body).body, site)
 
     /** Where the page asks for [url]: the reader's own origin, carrying the picture and its Referer. */
     private fun src(url: String, referer: String?): String =
@@ -154,10 +194,14 @@ object NovelCommentPreview {
     const val AVATAR = "leaf-comment-avatar"
     const val MAIN = "leaf-comment-main"
     const val META = "leaf-comment-meta"
+    const val BYLINE = "leaf-comment-byline"
     const val AUTHOR = "leaf-comment-author"
+    const val SOURCE = "leaf-comment-source"
     const val TEXT = "leaf-comment-text"
     const val SPOILER = "leaf-comment-spoiler"
     const val LIKES = "leaf-comment-likes"
+    const val VOTE = "leaf-comment-vote"
+    const val REPLIES = "leaf-comment-replies"
     const val IMAGES = "leaf-comment-images"
     const val IMAGE = "leaf-comment-image"
     const val ACTION = "leaf-comments-action"
@@ -169,4 +213,7 @@ object NovelCommentPreview {
     private const val THUMB_UP =
         """<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10L12 3Q15 3 14 7L13.5 9L19 9Q21 9 20.5 11""" +
             """L18.5 19Q18.2 20 17 20L7 20ZM3 10L7 10L7 20L3 20Z"/></svg>"""
+
+    /** The like turned over, as the sheet turns it. */
+    private val THUMB_DOWN = THUMB_UP.replace("<path", """<path transform="rotate(180 12 12)"""")
 }
