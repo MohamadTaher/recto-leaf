@@ -5,10 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.SystemClock
 import android.text.format.DateFormat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.combinedClickable
@@ -28,10 +30,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -43,6 +49,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import leaf.novel.ui.reader.NovelStatusLine
 import leaf.novel.ui.reader.setting.NovelReaderColors
 import leaf.novel.ui.reader.setting.NovelStatusItem
@@ -53,6 +61,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * How tall the bar is, so the page above it can reserve the space.
@@ -79,6 +88,8 @@ fun NovelStatusBar(
     chapterNumber: Int,
     chapterCount: Int,
     chapterPercent: Int,
+    /** The fill, as exactly as the page measures it; read while drawing, so a scroll never recomposes. */
+    chapterFraction: () -> Float,
     screens: NovelStatusLine.Screens,
     minutesRemaining: Int,
     colors: NovelReaderColors,
@@ -112,7 +123,7 @@ fun NovelStatusBar(
             .background(Color(colors.background))
             .navigationBarsPadding(),
     ) {
-        ChapterProgress(fraction = chapterPercent / 100f, chapter = chapterNumber, color = foreground)
+        ChapterProgress(fraction = chapterFraction, chapter = chapterNumber, color = foreground)
 
         Row(
             modifier = Modifier
@@ -156,16 +167,46 @@ fun NovelStatusBar(
  * The edge between the page and the bar, filled as far as the reader has got through the chapter.
  *
  * Both the track and the fill are the page's text colour, so it is ink on every theme rather than
- * an accent that suits one page and vanishes on another. It glides between positions so a page turn
- * reads as filling rather than stepping — a spring, so a scroll that keeps moving the target is
- * chased smoothly rather than restarted every frame — and snaps on a new chapter rather than draining back
- * across the screen. The fill is read in the draw phase, so animating it never recomposes the bar.
+ * an accent that suits one page and vanishes on another. While the page scrolls the fill sits
+ * exactly where the page is, however fast it goes; only a jump — a page turn, a seek — glides, so
+ * it reads as filling rather than stepping. A new chapter starts its fill from where it is while
+ * the last chapter's full one fades out, rather than draining back across the screen. Everything
+ * moves in the draw phase, so none of it recomposes the bar.
  */
 @Composable
-private fun ChapterProgress(fraction: Float, chapter: Int, color: Color) {
-    val progress = remember(chapter) { Animatable(fraction) }
-    LaunchedEffect(progress, fraction) {
-        progress.animateTo(fraction, spring(stiffness = Spring.StiffnessMediumLow))
+private fun ChapterProgress(fraction: () -> Float, chapter: Int, color: Color) {
+    val shown = remember { Animatable(fraction().coerceIn(0f, 1f)) }
+    val leaving = remember { Animatable(0f) }
+    var leavingWidth by remember { mutableFloatStateOf(0f) }
+    val currentChapter by rememberUpdatedState(chapter)
+    val currentFraction by rememberUpdatedState(fraction)
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(shown) {
+        var drawnChapter = currentChapter
+        var lastMove = 0L
+        snapshotFlow { currentChapter to currentFraction().coerceIn(0f, 1f) }
+            .collectLatest { (chapter, target) ->
+                val now = SystemClock.uptimeMillis()
+                // A scroll reports every frame, a page turn or a seek once: only a lone move glides.
+                // Judged by size alone, a fling through a short chapter would glide, and trail it.
+                val scrolling = now - lastMove < SCROLL_GAP_MS
+                lastMove = now
+                when {
+                    chapter != drawnChapter -> {
+                        drawnChapter = chapter
+                        leavingWidth = shown.value
+                        shown.snapTo(target)
+                        scope.launch {
+                            leaving.snapTo(1f)
+                            leaving.animateTo(0f, tween(CHAPTER_FADE_MS))
+                        }
+                    }
+                    !scrolling && abs(target - shown.value) > JUMP ->
+                        shown.animateTo(target, spring(stiffness = Spring.StiffnessMediumLow))
+                    else -> shown.snapTo(target)
+                }
+            }
     }
 
     Box(
@@ -174,13 +215,18 @@ private fun ChapterProgress(fraction: Float, chapter: Int, color: Color) {
             .height(PROGRESS_HEIGHT)
             .drawBehind {
                 drawRect(color.copy(alpha = TRACK_ALPHA))
-                val filled = size.width * progress.value.coerceIn(0f, 1f)
-                val start = if (layoutDirection == LayoutDirection.Rtl) size.width - filled else 0f
-                drawRect(
-                    color = color.copy(alpha = CONTENT_ALPHA),
-                    topLeft = Offset(start, 0f),
-                    size = Size(filled, size.height),
-                )
+                fun fill(fraction: Float, alpha: Float) {
+                    val filled = size.width * fraction.coerceIn(0f, 1f)
+                    if (filled <= 0f || alpha <= 0f) return
+                    val start = if (layoutDirection == LayoutDirection.Rtl) size.width - filled else 0f
+                    drawRect(
+                        color = color.copy(alpha = CONTENT_ALPHA * alpha),
+                        topLeft = Offset(start, 0f),
+                        size = Size(filled, size.height),
+                    )
+                }
+                fill(leavingWidth, leaving.value)
+                fill(shown.value, 1f)
             },
     )
 }
@@ -303,6 +349,14 @@ private fun clockText(): String {
 private val PROGRESS_HEIGHT = 2.dp
 
 private val CHAPTER_PREFIX = Regex("""^\s*(chapter|ch\.?)\s*(?=\d)""", RegexOption.IGNORE_CASE)
+
+/** A move bigger than this is a jump the fill glides over; anything smaller is the page scrolling. */
+private const val JUMP = 0.02f
+
+/** Moves closer together than this are one scroll, which the fill follows exactly. */
+private const val SCROLL_GAP_MS = 120L
+
+private const val CHAPTER_FADE_MS = 450
 
 /** Legible without competing with the page: the bar is furniture, not text. The fill shares it. */
 private const val CONTENT_ALPHA = 0.6f

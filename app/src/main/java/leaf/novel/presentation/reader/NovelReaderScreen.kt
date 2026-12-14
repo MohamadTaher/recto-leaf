@@ -65,6 +65,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import leaf.novel.presentation.reader.appbars.NovelBarButtons
 import leaf.novel.presentation.reader.appbars.NovelReaderAppBars
@@ -581,6 +582,13 @@ fun NovelReaderScreen(
         }
     }
 
+    // The page's own measurement while it is of the open chapter. Speech moves the page with it,
+    // so the two only part where the page has not reported yet.
+    fun chapterFraction(chapterId: Long): Float = webViewController.progress
+        ?.takeIf { it.chapterId == null || it.chapterId == chapterId }
+        ?.fraction
+        ?: (livePercent / 100f)
+
     val statusBar: @Composable (NovelReaderColors) -> Unit = { barColors ->
         if (chapter != null) {
             NovelStatusBar(
@@ -589,6 +597,7 @@ fun NovelReaderScreen(
                 chapterNumber = state.currentIndex + 1,
                 chapterCount = state.chapters.size,
                 chapterPercent = livePercent,
+                chapterFraction = { chapterFraction(chapter.id) },
                 screens = webViewController.screens,
                 minutesRemaining = NovelReadingTime.minutesRemaining(state.chapterWords, livePercent),
                 colors = barColors,
@@ -1154,7 +1163,9 @@ private fun ChapterContent(
 
             // As soon as the active section changes, the window of loaded chapters moves with it.
             // Both ends change the DOM in place and correct the scroll offset by however far they
-            // moved it, so the words on screen stay where they are.
+            // moved it, so the words on screen stay where they are. A section is built off the main
+            // thread: parsing a whole chapter there froze the page for half a second at every
+            // chapter boundary, and the finger's travel meanwhile landed as one jump.
             LaunchedEffect(activeIndex, continuous, style, publisherFormatting) {
                 if (!continuous) return@LaunchedEffect
                 val chapters = viewModel.state.value.chapters
@@ -1164,20 +1175,22 @@ private fun ChapterContent(
 
                 for (index in chapters.indexOfFirst { it.id == loadedPages.last().id } + 1..last) {
                     val page = viewModel.documentChapter(index) ?: break
+                    val section = withContext(Dispatchers.Default) {
+                        NovelReaderCss.chapterSection(page, style, colors, publisherFormatting)
+                    }
                     loadedPages += page
-                    controller.appendChapter(
-                        NovelReaderCss.chapterSection(page, style, colors, publisherFormatting),
-                    )
+                    controller.appendChapter(section)
                     sections.value = loadedPages.map { it.id }
                 }
                 // Downwards, so the chapter the reader is about to scroll back into is the first
                 // to arrive. Without one above, reading back off the top has nothing to read.
                 for (index in chapters.indexOfFirst { it.id == loadedPages.first().id } - 1 downTo first) {
                     val page = viewModel.documentChapter(index) ?: break
+                    val section = withContext(Dispatchers.Default) {
+                        NovelReaderCss.chapterSection(page, style, colors, publisherFormatting)
+                    }
                     loadedPages.add(0, page)
-                    controller.prependChapter(
-                        NovelReaderCss.chapterSection(page, style, colors, publisherFormatting),
-                    )
+                    controller.prependChapter(section)
                     sections.value = loadedPages.map { it.id }
                 }
 

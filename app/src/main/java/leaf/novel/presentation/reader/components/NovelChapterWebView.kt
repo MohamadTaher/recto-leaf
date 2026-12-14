@@ -103,7 +103,7 @@ private class NovelWebView(context: Context) : WebView(context) {
     /** Measures titled sections through the one script owned by the generated reader document. */
     fun attachChapterBridge(
         onAnchor: (NovelSpeech.Anchor) -> Unit,
-        onPosition: (Long, Int, NovelStatusLine.Screens) -> Unit,
+        onPosition: (Long, Int, Float, NovelStatusLine.Screens) -> Unit,
     ) {
         val bridge = ChapterBridge(this) { message ->
             runCatching {
@@ -124,6 +124,7 @@ private class NovelWebView(context: Context) : WebView(context) {
                     onPosition(
                         value.getString("id").toLong(),
                         value.getInt("percent"),
+                        value.getDouble("fraction").toFloat(),
                         NovelStatusLine.screens(
                             value.getInt("offset"),
                             value.getInt("range"),
@@ -379,9 +380,10 @@ fun NovelChapterWebView(
                 attachChapterBridge(onAnchor = {
                     controller.visibleSpeechAnchor = it
                     if (controller.tracksScrollProgress) currentOnReadingPosition(it)
-                }) { id, percent, screens ->
+                }) { id, percent, fraction, screens ->
                     if (continuous) {
                         controller.screens = screens
+                        controller.progress = NovelWebViewController.ChapterFraction(id, fraction)
                         // The script reports from the first frame, before the restore has scrolled
                         // anywhere, and that 0% would be saved over the real position. The restore
                         // is itself a command, so a report follows it either way.
@@ -424,6 +426,10 @@ fun NovelChapterWebView(
                 onScroll = { offset, range ->
                     if (!continuous) {
                         controller.screens = NovelStatusLine.screens(offset, range, viewportExtent)
+                        controller.progress = NovelWebViewController.ChapterFraction(
+                            chapterId = null,
+                            fraction = fractionOf(offset, range, viewportExtent),
+                        )
                         if (restored.value) currentOnProgress(percentOf(offset, range, viewportExtent))
                     }
                 }
@@ -451,6 +457,8 @@ fun NovelChapterWebView(
 
         restored.value = false
         pageFinished.value = false
+        // The document being replaced measured some other chapter, or the same one at another size.
+        controller.progress = null
         val chapterGeneration = view.beginChapterLoad()
         view.loadDataWithBaseURL(
             baseUrl,
@@ -474,6 +482,12 @@ fun NovelChapterWebView(
         // onScrollChanged only fires on a change, so a chapter opened at the top would leave the
         // status bar reading 1/1 until the first drag. Seed it from the settled measurement.
         controller.screens = NovelStatusLine.screens(view.scrollOffset, view.scrollRange, view.viewportExtent)
+        if (!continuous) {
+            controller.progress = NovelWebViewController.ChapterFraction(
+                chapterId = null,
+                fraction = fractionOf(view.scrollOffset, view.scrollRange, view.viewportExtent),
+            )
+        }
         // The reload dropped any highlighting, and a search result may be waiting for this chapter.
         controller.reapplyHighlight()
 
@@ -507,10 +521,13 @@ private fun NovelWebView.seekTo(percent: Int) {
 }
 
 /** Scroll position as a percent, guarding the division for content shorter than the viewport. */
-internal fun percentOf(scrollY: Int, range: Int, viewportHeight: Int): Int {
+internal fun percentOf(scrollY: Int, range: Int, viewportHeight: Int): Int =
+    (fractionOf(scrollY, range, viewportHeight) * 100).roundToInt()
+
+private fun fractionOf(scrollY: Int, range: Int, viewportHeight: Int): Float {
     val maxScroll = range - viewportHeight
-    if (maxScroll <= 0) return 100
-    return (scrollY * 100f / maxScroll).roundToInt().coerceIn(0, 100)
+    if (maxScroll <= 0) return 1f
+    return (scrollY.toFloat() / maxScroll).coerceIn(0f, 1f)
 }
 
 /**
@@ -873,14 +890,14 @@ private const val CHAPTER_OBSERVER_SCRIPT = """
           const chapter = all[position];
           const end = endOf(all, position);
           const travel = Math.max(1, end - chapter.offsetTop - window.innerHeight);
-          const percent = atEnd ? 100 : Math.max(0, Math.min(100,
-            Math.round((window.scrollY - chapter.offsetTop) * 100 / travel)));
+          const fraction = atEnd ? 1 : Math.max(0, Math.min(1, (window.scrollY - chapter.offsetTop) / travel));
           const range = Math.max(1, end - chapter.offsetTop);
           RectoLeafChapterBridge.postMessage(JSON.stringify({
             type: 'position',
             generation: rectoLeafGeneration,
             id: chapter.dataset.leafChapter,
-            percent: percent,
+            percent: Math.round(fraction * 100),
+            fraction: fraction,
             offset: Math.max(0, Math.round(window.scrollY - chapter.offsetTop)),
             range: Math.round(range),
             viewport: Math.round(window.innerHeight),

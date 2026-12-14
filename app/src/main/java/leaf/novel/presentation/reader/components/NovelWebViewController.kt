@@ -152,6 +152,18 @@ class NovelWebViewController {
         internal set
 
     /**
+     * How far through a chapter the page is, as exactly as the view measures it.
+     *
+     * The stored percent is whole numbers and goes through the view model, which steps a long
+     * chapter's progress bar along in jumps and keeps it a frame behind a fast scroll. This is read
+     * where the bar is drawn instead. [ChapterFraction.chapterId] is null for a one-chapter document.
+     */
+    var progress: ChapterFraction? by mutableStateOf(null)
+        internal set
+
+    data class ChapterFraction(val chapterId: Long?, val fraction: Float)
+
+    /**
      * Marks one search result and brings it into view, with the same mark speech uses.
      *
      * With [afterLoad] the chapter is about to be opened, so the mark waits for it to load and
