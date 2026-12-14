@@ -195,13 +195,23 @@ fun NovelReaderScreen(
         }
     }
 
-    fun openChapter(index: Int) {
+    fun openChapter(index: Int, fromStart: Boolean = false) {
         val target = state.chapters.getOrNull(index) ?: return
         // A chapter asked for by name is the reader's own navigation: the speech this stops must
         // not pull the page back to the place it stopped.
         webViewController.trackManualProgress()
+        // A document that already starts there is not rebuilt, so nothing else would move it.
+        if (fromStart && !viewModel.novelReaderPreferences.paged.get() && target.id == documentStartChapterId) {
+            webViewController.scrollToChapter(target.id)
+        }
         documentStartChapterId = target.id
-        viewModel.setCurrentChapter(index)
+        viewModel.setCurrentChapter(index, fromStart = fromStart)
+    }
+
+    /** The chapter buttons: the next chapter from its title, which the bars would otherwise cover. */
+    fun stepChapter(by: Int) {
+        if (state.menuVisible) viewModel.toggleMenu()
+        openChapter(state.currentIndex + by, fromStart = true)
     }
 
     fun hideSpeechControls() {
@@ -833,9 +843,9 @@ fun NovelReaderScreen(
             onClickTopAppBar = onOpenEntry,
             bookmarked = chapter?.bookmark == true,
             onToggleBookmarked = viewModel::toggleBookmark,
-            onPreviousChapter = { openChapter(state.currentIndex - 1) },
+            onPreviousChapter = { stepChapter(-1) },
             enabledPrevious = state.currentIndex > 0,
-            onNextChapter = { openChapter(state.currentIndex + 1) },
+            onNextChapter = { stepChapter(1) },
             enabledNext = state.currentIndex < state.chapters.lastIndex,
             percentRead = livePercent,
             onPercentChange = { percent ->

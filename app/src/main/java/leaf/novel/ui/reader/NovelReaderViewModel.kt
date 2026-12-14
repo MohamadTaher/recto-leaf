@@ -473,8 +473,11 @@ class NovelReaderViewModel(
             .getOrNull()
     }
 
-    /** Opens another chapter. */
-    fun setCurrentChapter(index: Int, continuous: Boolean = false) {
+    /**
+     * Opens another chapter; [fromStart] opens it at its title wherever it was left, as the chapter
+     * buttons do.
+     */
+    fun setCurrentChapter(index: Int, continuous: Boolean = false, fromStart: Boolean = false) {
         val chapter = state.value.chapters.getOrNull(index) ?: return
         if (state.value.currentIndex == index) return
 
@@ -497,7 +500,7 @@ class NovelReaderViewModel(
         mutableState.update {
             it.copy(
                 // Scrolled into, a chapter is already on screen where it should be.
-                chapters = if (continuous) it.chapters else it.chapters.openedAt(index),
+                chapters = if (continuous) it.chapters else it.chapters.openedAt(index, fromStart),
                 currentIndex = index,
                 autoScrolling = it.autoScrolling && continuous,
             )
@@ -522,13 +525,14 @@ class NovelReaderViewModel(
     }
 
     /**
-     * Opens a chapter already read at its start, as `ChapterLoader` does for the image reader.
+     * Opens a chapter already read, or any chapter when [fromStart], at its start, as `ChapterLoader`
+     * does for the image reader.
      *
      * Only in memory: the stored position is left until the reader moves, so a chapter opened and
      * closed again has lost nothing.
      */
-    private fun List<Chapter>.openedAt(index: Int): List<Chapter> {
-        val chapter = getOrNull(index)?.takeIf { it.read && it.lastPageRead > 0 } ?: return this
+    private fun List<Chapter>.openedAt(index: Int, fromStart: Boolean = false): List<Chapter> {
+        val chapter = getOrNull(index)?.takeIf { (it.read || fromStart) && it.lastPageRead > 0 } ?: return this
         return toMutableList().apply { this[index] = chapter.copy(lastPageRead = 0) }
     }
 
