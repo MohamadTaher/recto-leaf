@@ -3,6 +3,7 @@ package leaf.novel.presentation.reader.components
 import android.webkit.WebView
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import leaf.novel.ui.reader.NovelSpeech
@@ -149,6 +150,22 @@ class NovelWebViewController {
      * progress callback down through the screen would be plumbing for one short label.
      */
     var screens: NovelStatusLine.Screens by mutableStateOf(NovelStatusLine.Screens.NONE)
+        internal set
+
+    /**
+     * How far through a chapter the page is, as exactly as the view measures it.
+     *
+     * The stored percent is whole numbers and goes through the view model, which steps a long
+     * chapter's progress bar along in jumps and keeps it a frame behind a fast scroll. This is read
+     * where the bar is drawn instead. [ChapterFraction.chapterId] is null for a one-chapter document.
+     */
+    var progress: ChapterFraction? by mutableStateOf(null)
+        internal set
+
+    data class ChapterFraction(val chapterId: Long?, val fraction: Float)
+
+    /** Counts the page's moves under the reader's finger, for what shows only while they scroll. */
+    var dragScrolls: Int by mutableIntStateOf(0)
         internal set
 
     /**

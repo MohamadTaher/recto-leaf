@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -65,13 +66,16 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import leaf.novel.presentation.reader.appbars.NovelBarButtons
 import leaf.novel.presentation.reader.appbars.NovelReaderAppBars
 import leaf.novel.presentation.reader.comments.NovelCommentsSheet
+import leaf.novel.presentation.reader.comments.commentCountLabel
 import leaf.novel.presentation.reader.comments.prefetchCommentMedia
 import leaf.novel.presentation.reader.components.NovelChapterWebView
 import leaf.novel.presentation.reader.components.NovelImageDialog
+import leaf.novel.presentation.reader.components.NovelScrollIndicator
 import leaf.novel.presentation.reader.components.NovelStatusBar
 import leaf.novel.presentation.reader.components.NovelStatusBarHeight
 import leaf.novel.presentation.reader.components.NovelTiltPageTurns
@@ -194,13 +198,23 @@ fun NovelReaderScreen(
         }
     }
 
-    fun openChapter(index: Int) {
+    fun openChapter(index: Int, fromStart: Boolean = false) {
         val target = state.chapters.getOrNull(index) ?: return
         // A chapter asked for by name is the reader's own navigation: the speech this stops must
         // not pull the page back to the place it stopped.
         webViewController.trackManualProgress()
+        // A document that already starts there is not rebuilt, so nothing else would move it.
+        if (fromStart && !viewModel.novelReaderPreferences.paged.get() && target.id == documentStartChapterId) {
+            webViewController.scrollToChapter(target.id)
+        }
         documentStartChapterId = target.id
-        viewModel.setCurrentChapter(index)
+        viewModel.setCurrentChapter(index, fromStart = fromStart)
+    }
+
+    /** The chapter buttons: the next chapter from its title, which the bars would otherwise cover. */
+    fun stepChapter(by: Int) {
+        if (state.menuVisible) viewModel.toggleMenu()
+        openChapter(state.currentIndex + by, fromStart = true)
     }
 
     fun hideSpeechControls() {
@@ -312,7 +326,11 @@ fun NovelReaderScreen(
                 viewModel.setAutoScrolling(enabled)
             }
             NovelReaderAction.READING_RULER -> viewModel.novelReaderPreferences.readingRuler.toggle()
-            NovelReaderAction.SHOW_CHAPTERS -> showChapters = true
+            NovelReaderAction.SHOW_CHAPTERS -> {
+                // The whole height for the list, the page's bars out of its way.
+                if (state.menuVisible) viewModel.toggleMenu()
+                showChapters = true
+            }
             // Gated here and not only where the button is drawn: the same action is also a tap
             // zone, a key, a swipe and a status-bar binding, and a sheet whose source serves no
             // comments draws nothing at all — leaving the reader with a tap that did nothing
@@ -581,6 +599,13 @@ fun NovelReaderScreen(
         }
     }
 
+    // The page's own measurement while it is of the open chapter. Speech moves the page with it,
+    // so the two only part where the page has not reported yet.
+    fun chapterFraction(chapterId: Long): Float = webViewController.progress
+        ?.takeIf { it.chapterId == null || it.chapterId == chapterId }
+        ?.fraction
+        ?: (livePercent / 100f)
+
     val statusBar: @Composable (NovelReaderColors) -> Unit = { barColors ->
         if (chapter != null) {
             NovelStatusBar(
@@ -589,6 +614,7 @@ fun NovelReaderScreen(
                 chapterNumber = state.currentIndex + 1,
                 chapterCount = state.chapters.size,
                 chapterPercent = livePercent,
+                chapterFraction = { chapterFraction(chapter.id) },
                 screens = webViewController.screens,
                 minutesRemaining = NovelReadingTime.minutesRemaining(state.chapterWords, livePercent),
                 colors = barColors,
@@ -618,15 +644,16 @@ fun NovelReaderScreen(
             else -> {
                 val startIndex = state.chapters.indexOfFirst { it.id == documentStartChapterId }
                 if (chapter != null && startIndex >= 0) {
+                    val contentInset = bottomPanelHeight.takeIf { it > 0.dp }
+                        ?: NovelStatusBarHeight.takeIf { showStatusBar }
+                        ?: 0.dp
                     key(documentStartChapterId, paged) {
                         ChapterContent(
                             viewModel = viewModel,
                             startIndex = startIndex,
                             // The bar is permanent where the indicators it replaced were a floating
                             // label, so the page gives up the space rather than running underneath it.
-                            bottomInset = bottomPanelHeight.takeIf { it > 0.dp }
-                                ?: NovelStatusBarHeight.takeIf { showStatusBar }
-                                ?: 0.dp,
+                            bottomInset = contentInset,
                             publisherFormatting = publisherFormatting,
                             style = style,
                             colors = colors,
@@ -694,6 +721,16 @@ fun NovelReaderScreen(
                             onExternalLink = { uriHandler.openUri(it) },
                         )
                     }
+                    NovelScrollIndicator(
+                        scrolls = { webViewController.dragScrolls },
+                        fraction = { chapterFraction(chapter.id) },
+                        screens = { webViewController.screens.total },
+                        color = Color(colors.foreground),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .fillMaxHeight()
+                            .padding(bottom = contentInset),
+                    )
                 }
             }
         }
@@ -824,9 +861,9 @@ fun NovelReaderScreen(
             onClickTopAppBar = onOpenEntry,
             bookmarked = chapter?.bookmark == true,
             onToggleBookmarked = viewModel::toggleBookmark,
-            onPreviousChapter = { openChapter(state.currentIndex - 1) },
+            onPreviousChapter = { stepChapter(-1) },
             enabledPrevious = state.currentIndex > 0,
-            onNextChapter = { openChapter(state.currentIndex + 1) },
+            onNextChapter = { stepChapter(1) },
             enabledNext = state.currentIndex < state.chapters.lastIndex,
             percentRead = livePercent,
             onPercentChange = { percent ->
@@ -858,6 +895,21 @@ fun NovelReaderScreen(
                         dismiss()
                         performAction(action)
                     },
+                )
+            },
+            between = {
+                NovelChapterDrawer(
+                    visible = showChapters,
+                    manga = state.manga,
+                    chapters = state.chapters,
+                    currentIndex = state.currentIndex,
+                    colors = colors,
+                    onSelectChapter = { index ->
+                        // Straight into the text, as the chapter buttons go, rather than under the bars.
+                        if (state.menuVisible) viewModel.toggleMenu()
+                        openChapter(index)
+                    },
+                    onDismissRequest = { showChapters = false },
                 )
             },
         )
@@ -920,7 +972,9 @@ fun NovelReaderScreen(
     }
 
     if (showTextReplacements) {
+        val chapterText by produceState<String?>(null) { value = viewModel.currentChapterText() }
         NovelTextReplacementDialog(
+            chapterText = chapterText,
             appWideRules = viewModel.novelReaderPreferences.textReplacements.get(),
             novelRules = viewModel.novelTextReplacements(),
             onDismissRequest = { showTextReplacements = false },
@@ -1007,15 +1061,6 @@ fun NovelReaderScreen(
                 openResult(result)
             },
             onDismissRequest = { showSearch = false },
-        )
-    }
-
-    if (showChapters) {
-        NovelChapterSheet(
-            chapters = state.chapters,
-            currentIndex = state.currentIndex,
-            onSelectChapter = ::openChapter,
-            onDismissRequest = { showChapters = false },
         )
     }
 }
@@ -1152,7 +1197,9 @@ private fun ChapterContent(
 
             // As soon as the active section changes, the window of loaded chapters moves with it.
             // Both ends change the DOM in place and correct the scroll offset by however far they
-            // moved it, so the words on screen stay where they are.
+            // moved it, so the words on screen stay where they are. A section is built off the main
+            // thread: parsing a whole chapter there froze the page for half a second at every
+            // chapter boundary, and the finger's travel meanwhile landed as one jump.
             LaunchedEffect(activeIndex, continuous, style, publisherFormatting) {
                 if (!continuous) return@LaunchedEffect
                 val chapters = viewModel.state.value.chapters
@@ -1162,20 +1209,22 @@ private fun ChapterContent(
 
                 for (index in chapters.indexOfFirst { it.id == loadedPages.last().id } + 1..last) {
                     val page = viewModel.documentChapter(index) ?: break
+                    val section = withContext(Dispatchers.Default) {
+                        NovelReaderCss.chapterSection(page, style, colors, publisherFormatting)
+                    }
                     loadedPages += page
-                    controller.appendChapter(
-                        NovelReaderCss.chapterSection(page, style, colors, publisherFormatting),
-                    )
+                    controller.appendChapter(section)
                     sections.value = loadedPages.map { it.id }
                 }
                 // Downwards, so the chapter the reader is about to scroll back into is the first
                 // to arrive. Without one above, reading back off the top has nothing to read.
                 for (index in chapters.indexOfFirst { it.id == loadedPages.first().id } - 1 downTo first) {
                     val page = viewModel.documentChapter(index) ?: break
+                    val section = withContext(Dispatchers.Default) {
+                        NovelReaderCss.chapterSection(page, style, colors, publisherFormatting)
+                    }
                     loadedPages.add(0, page)
-                    controller.prependChapter(
-                        NovelReaderCss.chapterSection(page, style, colors, publisherFormatting),
-                    )
+                    controller.prependChapter(section)
                     sections.value = loadedPages.map { it.id }
                 }
 
@@ -1195,28 +1244,30 @@ private fun ChapterContent(
             val context = LocalContext.current
             val commentLabels = NovelCommentPreview.Labels(
                 title = stringResource(MR.strings.leaf_novel_comments),
-                count = {
-                    val res = if (it ==
-                        1
-                    ) {
-                        MR.strings.leaf_novel_comments_count_one
-                    } else {
-                        MR.strings.leaf_novel_comments_count
-                    }
-                    context.stringResource(res, it)
-                },
+                count = { commentCountLabel(context, it) },
                 viewAll = stringResource(MR.strings.leaf_novel_comments_view_all),
                 load = stringResource(MR.strings.leaf_novel_comments_load),
                 spoiler = stringResource(MR.strings.leaf_novel_comments_spoiler),
+                replies = { count ->
+                    if (count == 1) {
+                        context.stringResource(MR.strings.leaf_novel_comments_one_reply, count)
+                    } else {
+                        context.stringResource(MR.strings.leaf_novel_comments_replies, count)
+                    }
+                },
             )
             val showAvatars by viewModel.novelReaderPreferences.commentsShowAvatars.collectAsState()
             // Every picture and avatar fetched as its page of comments lands, preview or not, so the
-            // sheet and the preview draw from the cache rather than each starting its own fetch.
+            // sheet and the preview draw from the cache rather than each starting its own fetch. Off
+            // the main thread: finding them parses every comment, and doing that there each time a
+            // chapter's comments changed froze the page for most of a second at every chapter turn.
             LaunchedEffect(showAvatars) {
                 val seen = HashSet<String>()
-                viewModel.comments.chapters.collect { threads ->
-                    threads.values.forEach {
-                        prefetchCommentMedia(context, it.roots, showAvatars, viewModel.comments::referer, seen)
+                withContext(Dispatchers.Default) {
+                    viewModel.comments.chapters.collect { threads ->
+                        threads.values.forEach {
+                            prefetchCommentMedia(context, it.roots, showAvatars, viewModel.comments::referer, seen)
+                        }
                     }
                 }
             }
@@ -1238,7 +1289,8 @@ private fun ChapterContent(
                                 spoilerGuard.get(),
                                 showAvatars,
                                 viewModel.comments::referer,
-                            )
+                                viewModel.comments::siteName,
+                            ) { comment -> viewModel.comments.previewCounts(id, comment) }
                         }
                             ?.let { id to it }
                     }

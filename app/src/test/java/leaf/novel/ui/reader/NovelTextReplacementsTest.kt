@@ -159,4 +159,21 @@ class NovelTextReplacementsTest {
 
         NovelTextReplacements.parse(NovelTextReplacements.encode(listOf(rule))) shouldBe listOf(rule)
     }
+
+    @Test
+    fun `counts matches the way the rule would replace them`() {
+        val text = "Sunny saw sunny skies. Sunnyside."
+
+        NovelTextReplacements.matches(NovelTextReplacement(pattern = "sunny"), text) shouldBe 3
+        NovelTextReplacements.matches(NovelTextReplacement(pattern = "sunny", caseSensitive = true), text) shouldBe 1
+        NovelTextReplacements.matches(NovelTextReplacement(pattern = "Sunny", matchWholeWord = true), text) shouldBe 2
+        NovelTextReplacements.matches(NovelTextReplacement(pattern = "s\\w+s", isRegex = true), text) shouldBe 2
+        NovelTextReplacements.matches(NovelTextReplacement(pattern = "night"), text) shouldBe 0
+    }
+
+    @Test
+    fun `reports a pattern that will not compile instead of a count`() {
+        NovelTextReplacements.matches(NovelTextReplacement(pattern = "(unclosed", isRegex = true), "text") shouldBe null
+        NovelTextReplacements.matches(NovelTextReplacement(pattern = "(unclosed"), "(unclosed") shouldBe 1
+    }
 }

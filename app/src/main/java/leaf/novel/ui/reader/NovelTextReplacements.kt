@@ -61,6 +61,18 @@ object NovelTextReplacements {
     }
 
     /**
+     * How many times [rule] would replace something in [text], or null when its pattern does not
+     * compile, which the editor shows rather than letting the rule silently do nothing.
+     */
+    fun matches(rule: NovelTextReplacement, text: String): Int? {
+        val regex = runCatching { rule.toRegex() }.getOrNull() ?: return null
+        return regex.findAll(text).take(MAX_COUNTED).count()
+    }
+
+    /** Past this, a count stops meaning anything to someone writing a rule. */
+    const val MAX_COUNTED = 999
+
+    /**
      * The rules as compiled patterns, remembered against the text they came from.
      *
      * Keyed on the whole list rather than rule by rule: editing any of them invalidates all of

@@ -3,6 +3,7 @@ package leaf.novel.presentation.reader.components
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Rect
+import android.os.SystemClock
 import android.view.ActionMode
 import android.view.GestureDetector
 import android.view.Menu
@@ -34,6 +35,7 @@ import leaf.novel.presentation.reader.comments.commentMediaResponse
 import leaf.novel.ui.reader.NovelReaderCss
 import leaf.novel.ui.reader.NovelSpeech
 import leaf.novel.ui.reader.NovelStatusLine
+import leaf.novel.ui.reader.comments.NovelCommentPreview
 import leaf.novel.ui.reader.loader.NovelEpubAssetServer
 import leaf.novel.ui.reader.loader.VIRTUAL_ORIGIN
 import leaf.novel.ui.reader.setting.NovelReaderSwipe
@@ -59,8 +61,15 @@ private class NovelWebView(context: Context) : WebView(context) {
     var onScroll: ((offset: Int, range: Int) -> Unit)? = null
     var onManualNavigation: (() -> Unit)? = null
 
+    /** When a finger last moved the page, so a scroll can be told from the document moving it. */
+    var lastDrag = 0L
+        private set
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_MOVE) onManualNavigation?.invoke()
+        if (event.actionMasked == MotionEvent.ACTION_MOVE) {
+            lastDrag = SystemClock.uptimeMillis()
+            onManualNavigation?.invoke()
+        }
         return super.onTouchEvent(event)
     }
 
@@ -103,7 +112,7 @@ private class NovelWebView(context: Context) : WebView(context) {
     /** Measures titled sections through the one script owned by the generated reader document. */
     fun attachChapterBridge(
         onAnchor: (NovelSpeech.Anchor) -> Unit,
-        onPosition: (Long, Int, NovelStatusLine.Screens) -> Unit,
+        onPosition: (Long, Int, Float, NovelStatusLine.Screens) -> Unit,
     ) {
         val bridge = ChapterBridge(this) { message ->
             runCatching {
@@ -124,6 +133,7 @@ private class NovelWebView(context: Context) : WebView(context) {
                     onPosition(
                         value.getString("id").toLong(),
                         value.getInt("percent"),
+                        value.getDouble("fraction").toFloat(),
                         NovelStatusLine.screens(
                             value.getInt("offset"),
                             value.getInt("range"),
@@ -379,9 +389,10 @@ fun NovelChapterWebView(
                 attachChapterBridge(onAnchor = {
                     controller.visibleSpeechAnchor = it
                     if (controller.tracksScrollProgress) currentOnReadingPosition(it)
-                }) { id, percent, screens ->
+                }) { id, percent, fraction, screens ->
                     if (continuous) {
                         controller.screens = screens
+                        controller.progress = NovelWebViewController.ChapterFraction(id, fraction)
                         // The script reports from the first frame, before the restore has scrolled
                         // anywhere, and that 0% would be saved over the real position. The restore
                         // is itself a command, so a report follows it either way.
@@ -422,8 +433,15 @@ fun NovelChapterWebView(
                     applyStylesheet = ::applyStylesheet,
                 )
                 onScroll = { offset, range ->
+                    // A drag or the fling after it. Chapters and comments added above the reader
+                    // move the page too, to keep the words still, and are not the reader scrolling.
+                    if (SystemClock.uptimeMillis() - lastDrag < FLING_MS) controller.dragScrolls++
                     if (!continuous) {
                         controller.screens = NovelStatusLine.screens(offset, range, viewportExtent)
+                        controller.progress = NovelWebViewController.ChapterFraction(
+                            chapterId = null,
+                            fraction = fractionOf(offset, range, viewportExtent),
+                        )
                         if (restored.value) currentOnProgress(percentOf(offset, range, viewportExtent))
                     }
                 }
@@ -451,6 +469,8 @@ fun NovelChapterWebView(
 
         restored.value = false
         pageFinished.value = false
+        // The document being replaced measured some other chapter, or the same one at another size.
+        controller.progress = null
         val chapterGeneration = view.beginChapterLoad()
         view.loadDataWithBaseURL(
             baseUrl,
@@ -474,6 +494,12 @@ fun NovelChapterWebView(
         // onScrollChanged only fires on a change, so a chapter opened at the top would leave the
         // status bar reading 1/1 until the first drag. Seed it from the settled measurement.
         controller.screens = NovelStatusLine.screens(view.scrollOffset, view.scrollRange, view.viewportExtent)
+        if (!continuous) {
+            controller.progress = NovelWebViewController.ChapterFraction(
+                chapterId = null,
+                fraction = fractionOf(view.scrollOffset, view.scrollRange, view.viewportExtent),
+            )
+        }
         // The reload dropped any highlighting, and a search result may be waiting for this chapter.
         controller.reapplyHighlight()
 
@@ -507,10 +533,13 @@ private fun NovelWebView.seekTo(percent: Int) {
 }
 
 /** Scroll position as a percent, guarding the division for content shorter than the viewport. */
-internal fun percentOf(scrollY: Int, range: Int, viewportHeight: Int): Int {
+internal fun percentOf(scrollY: Int, range: Int, viewportHeight: Int): Int =
+    (fractionOf(scrollY, range, viewportHeight) * 100).roundToInt()
+
+private fun fractionOf(scrollY: Int, range: Int, viewportHeight: Int): Float {
     val maxScroll = range - viewportHeight
-    if (maxScroll <= 0) return 100
-    return (scrollY * 100f / maxScroll).roundToInt().coerceIn(0, 100)
+    if (maxScroll <= 0) return 1f
+    return (scrollY.toFloat() / maxScroll).coerceIn(0f, 1f)
 }
 
 /**
@@ -562,6 +591,9 @@ private fun WebView.configure(backgroundColor: Int) {
     setBackgroundColor(backgroundColor)
     overScrollMode = View.OVER_SCROLL_NEVER
     isHorizontalScrollBarEnabled = false
+    // The view's own bar measures every chapter loaded around this one; NovelScrollIndicator
+    // measures the chapter being read.
+    isVerticalScrollBarEnabled = false
 }
 
 @SuppressLint("ClickableViewAccessibility")
@@ -612,7 +644,10 @@ private fun NovelWebView.attachTapDetector(
                 // The hit test reports whatever the last touch landed on, so an illustration can
                 // claim its own tap before the grid underneath is ever consulted.
                 val hit = hitTestResult
-                if (tapImageEnabled()) {
+                // A picture in a chapter's comments is part of the card that opens the sheet, and
+                // the viewer can only open the book's own pictures anyway.
+                val commentMedia = hit.extra?.contains(NovelCommentPreview.MEDIA) == true
+                if (tapImageEnabled() && !commentMedia) {
                     val onImage = hit.type == WebView.HitTestResult.IMAGE_TYPE ||
                         hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
                     if (onImage) {
@@ -800,7 +835,7 @@ private const val CHAPTER_SECURITY = """
 """
 
 /**
- * Reports the titled section at the top of the viewport and accepts the commands that move the
+ * Reports the titled section being read and accepts the commands that move the
  * window of loaded chapters around it: append, prepend, seek, keep and the comments under each. The
  * generated document's CSP permits this nonce-bearing script and refuses every script from book
  * content, so the bridge stays app-owned without depending on a recent WebView feature.
@@ -810,9 +845,13 @@ private const val CHAPTER_OBSERVER_SCRIPT = """
       const chapters = () => Array.from(document.querySelectorAll('[data-leaf-chapter]'));
       let scheduled = false;
 
-      /** Which section the top of the viewport is in, which every measurement is relative to. */
+      /**
+       * Which section is being read, which every measurement is relative to: the last one whose
+       * title has reached the middle of the viewport. The top edge would only change chapters once
+       * the whole title had scrolled away, long after the reader started on the new one.
+       */
       const activeIn = all => {
-        const probe = window.scrollY + 1;
+        const probe = window.scrollY + window.innerHeight / 2;
         let position = 0;
         for (let i = 1; i < all.length && all[i].offsetTop <= probe; i++) position = i;
         return position;
@@ -869,14 +908,14 @@ private const val CHAPTER_OBSERVER_SCRIPT = """
           const chapter = all[position];
           const end = endOf(all, position);
           const travel = Math.max(1, end - chapter.offsetTop - window.innerHeight);
-          const percent = atEnd ? 100 : Math.max(0, Math.min(100,
-            Math.round((window.scrollY - chapter.offsetTop) * 100 / travel)));
+          const fraction = atEnd ? 1 : Math.max(0, Math.min(1, (window.scrollY - chapter.offsetTop) / travel));
           const range = Math.max(1, end - chapter.offsetTop);
           RectoLeafChapterBridge.postMessage(JSON.stringify({
             type: 'position',
             generation: rectoLeafGeneration,
             id: chapter.dataset.leafChapter,
-            percent: percent,
+            percent: Math.round(fraction * 100),
+            fraction: fraction,
             offset: Math.max(0, Math.round(window.scrollY - chapter.offsetTop)),
             range: Math.round(range),
             viewport: Math.round(window.innerHeight),
@@ -965,3 +1004,6 @@ private const val HEIGHT_POLL_INTERVAL_MS = 50L
  * asking for the next one, not to make the reader work for the page turn.
  */
 private const val PAST_EDGE_DP = 24f
+
+/** Longer than a fling runs on after the finger lifts. */
+private const val FLING_MS = 2_000L

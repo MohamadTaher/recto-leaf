@@ -224,6 +224,12 @@
             android:name=".data.notification.NotificationReceiver"
             android:exported="false" />
 
+        <!-- [recto-leaf] Opens the last novel at launch when the reader is set to. -->
+        <provider
+            android:name="leaf.novel.ui.reader.NovelStartup"
+            android:authorities="${applicationId}.novel-startup"
+            android:exported="false" />
+
         <!-- [recto-leaf] Holds the process open while read-aloud runs off screen. -->
         <service
             android:name="leaf.novel.ui.reader.NovelSpeechService"

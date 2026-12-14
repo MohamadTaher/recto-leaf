@@ -264,7 +264,7 @@ object NovelReaderCss {
     private fun chapterHeading(title: String?): String {
         val text = title?.trim().orEmpty()
         if (text.isEmpty()) return ""
-        val match = CHAPTER_NUMBER.matchEntire(text)?.takeIf { it.groupValues[2].isNotBlank() }
+        val match = numberedTitle(text)
         val number = match?.groupValues?.get(1)
             ?.let { """<span class="$CHAPTER_NUMBER_CLASS">${escapeHtml(it)}</span> """ }
             .orEmpty()
@@ -272,6 +272,21 @@ object NovelReaderCss {
         // The space keeps the two apart where the publisher's styles, not ours, lay them out.
         return """<div class="$CHAPTER_TITLE_CLASS">$number<span class="$CHAPTER_NAME_CLASS">$name</span></div>"""
     }
+
+    /**
+     * A chapter's title without its number, as the heading above its text sets it apart: "Chapter
+     * 12: The Return" is "The Return". A title that is only a number is left whole.
+     */
+    fun chapterName(title: String): String {
+        val text = title.trim()
+        return numberedTitle(text)?.groupValues?.get(2)?.trim() ?: text
+    }
+
+    /** A title without the word "Chapter" before its number: "Chapter 12: The Return" is "12: The Return". */
+    fun withoutChapterWord(title: String): String = title.replace(CHAPTER_WORD, "")
+
+    private fun numberedTitle(text: String): MatchResult? =
+        CHAPTER_NUMBER.matchEntire(text)?.takeIf { it.groupValues[2].isNotBlank() }
 
     private fun escapeHtml(text: String): String = text
         .replace("&", "&amp;")
@@ -392,6 +407,7 @@ object NovelReaderCss {
         val muted = colors.foreground.withAlpha(ACCENT_ALPHA).toCssColor()
         val faint = colors.foreground.withAlpha(FAINT_ALPHA).toCssColor()
         val card = colors.foreground.withAlpha(CARD_ALPHA).toCssColor()
+        val pressed = colors.foreground.withAlpha(CARD_PRESSED_ALPHA).toCssColor()
         // The sheet's rule between comments: a hairline that fades out before either edge.
         val rule = "linear-gradient(to right, transparent, $faint 18%, $faint 82%, transparent) " +
             "top / 100% 1px no-repeat"
@@ -403,7 +419,11 @@ object NovelReaderCss {
           font: normal normal 400 14px/20px sans-serif !important; letter-spacing: normal !important;
           text-align: start !important; text-indent: 0 !important; text-decoration: none !important;
           text-shadow: none !important; hyphens: manual !important;
+          -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+          -webkit-tap-highlight-color: transparent; transition: background-color 120ms;
         }
+        /* The whole card is the one button, so the whole card answers the press. */
+        $root:active { background-color: $pressed !important; }
         $root * { color: $foreground !important; text-decoration: none !important; }
         $root .${NovelCommentPreview.HEAD} {
           display: flex !important; justify-content: space-between; align-items: center; gap: 12px;
@@ -420,24 +440,32 @@ object NovelReaderCss {
           position: absolute; inset: 0; width: 100% !important; height: 100% !important; max-width: none !important;
           margin: 0 !important; object-fit: cover;
         }
-        $root .${NovelCommentPreview.IMAGES} { display: flex !important; flex-direction: column; gap: 8px; padding-top: 8px; }
+        $root .${NovelCommentPreview.IMAGES} {
+          display: flex !important; flex-direction: column; align-items: flex-start; gap: 8px; padding-top: 8px;
+        }
+        $root .${NovelCommentPreview.IMAGES} + .${NovelCommentPreview.TEXT} { padding-top: 8px; }
         $root .${NovelCommentPreview.IMAGE} {
           display: block !important; width: auto !important; height: auto !important; margin: 0 !important;
           max-width: min(100%, 320px) !important; max-height: 240px !important; border-radius: 8px; object-fit: contain;
         }
         $root .${NovelCommentPreview.MAIN} { flex: 1; min-width: 0; }
         $root .${NovelCommentPreview.META} {
-          font-size: 12px !important; line-height: 24px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+          display: flex !important; gap: 8px; font-size: 12px !important; line-height: 24px !important; white-space: nowrap;
         }
+        $root .${NovelCommentPreview.BYLINE} { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+        $root .${NovelCommentPreview.SOURCE} { flex: none; }
         $root .${NovelCommentPreview.META} *, $root .${NovelCommentPreview.META}, $root .${NovelCommentPreview.LIKES},
+        $root .${NovelCommentPreview.LIKES} *,
         $root .${NovelCommentPreview.SPOILER} { color: $muted !important; }
         $root .${NovelCommentPreview.TEXT} {
           white-space: pre-line; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4;
         }
         $root .${NovelCommentPreview.SPOILER} { font-style: italic !important; }
         $root .${NovelCommentPreview.LIKES} {
-          display: flex !important; align-items: center; gap: 6px; height: 32px; font-size: 12px !important; font-weight: 500 !important;
+          display: flex !important; align-items: center; gap: 16px; height: 32px; font-size: 12px !important; font-weight: 500 !important;
         }
+        $root .${NovelCommentPreview.VOTE} { display: inline-flex !important; align-items: center; gap: 6px; }
+        $root .${NovelCommentPreview.REPLIES} { margin-inline-start: auto; }
         $root svg {
           width: 18px !important; height: 18px !important; max-width: none !important; margin: 0 !important;
           color: inherit !important;
@@ -567,6 +595,9 @@ object NovelReaderCss {
     /** A card on the page rather than a hole in it: a tint of the text, too light to read as a colour. */
     private const val CARD_ALPHA = 14
 
+    /** The card under a finger: a shade deeper, the way a pressed surface answers in the sheet. */
+    private const val CARD_PRESSED_ALPHA = 30
+
     /** What [stylesheet] is written into, so a theme change can find it in the open document. */
     const val STYLE_ID = "recto-leaf-style"
 
@@ -581,6 +612,9 @@ object NovelReaderCss {
     private const val CHAPTER_TITLE_CLASS = "leaf-chapter-title"
     private const val CHAPTER_NUMBER_CLASS = "leaf-chapter-number"
     private const val CHAPTER_NAME_CLASS = "leaf-chapter-name"
+
+    /** "Chapter" or "Ch." where a number follows it, for [withoutChapterWord]. */
+    private val CHAPTER_WORD = Regex("""^\s*(chapter|ch\.?)\s*(?=\d)""", RegexOption.IGNORE_CASE)
 
     /**
      * Splits "Vol. 2 Chapter 12: The Return" into its number and its name, so the number can sit

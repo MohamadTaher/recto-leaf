@@ -25,6 +25,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -140,6 +141,8 @@ fun NovelCommentItem(
     val blocks = remember(spans) { NovelCommentMarkup.blocks(spans) }
     // Per text block, as last laid out closed: its line count, and whether it ran past its share.
     val layouts = remember(comment.body) { mutableStateMapOf<Int, Pair<Int, Boolean>>() }
+    // Set once the comment proves longer than it may run unfolded, which only a layout can tell.
+    var folds by remember(comment.body) { mutableStateOf(false) }
     var revealed by remember(comment.id) { mutableStateOf(false) }
     var viewingAvatar by remember { mutableStateOf<String?>(null) }
     val hidden = (spoilerGuard || hasSpoilers) && !revealed
@@ -281,8 +284,14 @@ fun NovelCommentItem(
                     else -> {
                         // Closed, a long comment shows its first lines, and the pictures among them,
                         // until those lines run out; each block is given what the ones above it left.
+                        // Measured against a few lines more than it folds to, so a fold is never
+                        // offered for the last line or two.
                         val shown = buildList {
-                            var budget = if (expanded) Int.MAX_VALUE else COLLAPSED_LINES
+                            var budget = when {
+                                expanded -> Int.MAX_VALUE
+                                folds -> COLLAPSED_LINES
+                                else -> COLLAPSED_LINES + UNFOLDED_EXTRA_LINES
+                            }
                             blocks.forEachIndexed { index, block ->
                                 if (budget <= 0) return@buildList
                                 add(IndexedValue(index, budget))
@@ -296,6 +305,7 @@ fun NovelCommentItem(
                         val measured = shown.all { blocks[it.index] !is NovelCommentBlock.Text || it.index in layouts }
                         val long = (measured && shown.size < blocks.size) ||
                             shown.any { layouts[it.index]?.second == true }
+                        if (long && !folds) SideEffect { folds = true }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             shown.forEach { (index, maxLines) ->
                                 when (val block = blocks[index]) {
@@ -630,7 +640,10 @@ private fun avatarSize(depth: Int): Dp = if (depth == 0) 24.dp else 20.dp
 private val GAP = 12.dp
 
 /** How many lines of text a closed comment shows. */
-private const val COLLAPSED_LINES = 4
+private const val COLLAPSED_LINES = 8
+
+/** How far past [COLLAPSED_LINES] a comment may run and still be shown whole rather than folded. */
+private const val UNFOLDED_EXTRA_LINES = 4
 private val REPLIES_ROW_HEIGHT = 32.dp
 private val REPLIES_ROW_GAP = 8.dp
 private val LINE = 1.5.dp

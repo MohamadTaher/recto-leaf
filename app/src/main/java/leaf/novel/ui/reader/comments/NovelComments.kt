@@ -1070,23 +1070,37 @@ class NovelComments(
      * Referer. Read off the id's tag rather than [drainOf], because a chapter ahead is not on screen.
      */
     fun referer(comment: NovelComment): String? {
-        val origin = if (comment.id.startsWith(TAG)) {
-            origins.firstOrNull { comment.id.startsWith("$TAG${it.source.id}$TAG") }
-        } else {
-            origins.firstOrNull { it.own }
-        }
-        val url = (origin?.source as? HttpSource)?.baseUrl?.toHttpUrlOrNull() ?: return null
+        val url = (originOf(comment)?.source as? HttpSource)?.baseUrl?.toHttpUrlOrNull() ?: return null
         return "${url.scheme}://${url.host}/"
     }
 
+    /** The name of the site a comment came from, for the preview under a chapter that may not be on screen. */
+    fun siteName(comment: NovelComment): String? = originOf(comment)?.source?.name
+
+    private fun originOf(comment: NovelComment): Origin? = if (comment.id.startsWith(TAG)) {
+        origins.firstOrNull { comment.id.startsWith("$TAG${it.source.id}$TAG") }
+    } else {
+        origins.firstOrNull { it.own }
+    }
+
     /** The thread on screen a comment belongs to, read off its id's tag. */
-    private fun drainOf(id: String): Drain? {
-        val shown = shown
-        return if (id.startsWith(TAG)) {
-            shown.firstOrNull { it.tag.isNotEmpty() && id.startsWith(it.tag) }
-        } else {
-            shown.firstOrNull { it.tag.isEmpty() }
-        }
+    private fun drainOf(id: String): Drain? = shown.firstOrNull { it.holds(id) }
+
+    /**
+     * A comment's votes and replies as the sheet counts them, for the preview under a chapter that
+     * may not be on screen: read from that chapter's own thread, which [drainOf] does not reach.
+     */
+    fun previewCounts(chapterId: Long, comment: NovelComment): NovelCommentPreview.Counts {
+        val drain = drains.entries
+            .firstOrNull { (key, drain) -> key.chapterId == chapterId && drain.holds(comment.id) }
+            ?.value
+        val feedback = drain?.let { it.pages.value.feedback[it.untagged(comment.id)] }
+        val lazyReplies = drain?.feed?.capabilities?.lazyReplies == true
+        return NovelCommentPreview.Counts(
+            likes = feedback?.likes ?: comment.score,
+            dislikes = feedback?.dislikes,
+            replies = maxOf(NovelCommentTree.count(comment.replies), if (lazyReplies) comment.replyCount else 0),
+        )
     }
 
     /** One thread is one feed of one source, on one chapter. */
@@ -1181,6 +1195,9 @@ class NovelComments(
         fun tagged(id: String) = tag + id
 
         fun untagged(id: String) = id.removePrefix(tag)
+
+        /** Whether [id] is one of this thread's, by its tag: the own source's first feed has none. */
+        fun holds(id: String) = if (id.startsWith(TAG)) tag.isNotEmpty() && id.startsWith(tag) else tag.isEmpty()
 
         /**
          * The comments as the sheet sees them: prefixed, and with [settle], counted at what arrived.

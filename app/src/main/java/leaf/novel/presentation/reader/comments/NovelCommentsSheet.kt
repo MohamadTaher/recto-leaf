@@ -1,6 +1,6 @@
 package leaf.novel.presentation.reader.comments
 
-import androidx.compose.foundation.basicMarquee
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
@@ -50,6 +51,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.components.AdaptiveSheet
 import eu.kanade.presentation.components.DropdownMenu
 import eu.kanade.presentation.components.RadioMenuItem
@@ -72,6 +75,7 @@ import mihon.icons.materialsymbols.rounded.KeyboardArrowDown
 import mihon.icons.materialsymbols.rounded.KeyboardArrowUp
 import mihon.icons.materialsymbols.rounded.Refresh
 import mihon.icons.materialsymbols.roundedfilled.Extension
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.TriStateItem
@@ -80,6 +84,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.active
 import tachiyomi.presentation.core.util.collectAsState
 import tachiyomi.presentation.core.util.secondaryItemAlpha
+import java.text.NumberFormat
 
 /**
  * The comments, over the chapter.
@@ -315,6 +320,7 @@ private fun NovelCommentsHeader(
 ) {
     if (state.capabilities == null) return
     val enabled = !state.posting && state.voting.isEmpty() && state.draft.isBlank()
+    val context = LocalContext.current
 
     Column(modifier = Modifier.padding(start = MaterialTheme.padding.medium, end = MaterialTheme.padding.extraSmall)) {
         Row(
@@ -323,26 +329,29 @@ private fun NovelCommentsHeader(
                 .padding(top = MaterialTheme.padding.small),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Reviews and comments are counted apart while both are showing, else whichever it is.
-            val mixed = state.kind == NovelCommentKind.ALL &&
-                NovelCommentKind.REVIEWS in state.kinds && NovelCommentKind.COMMENTS in state.kinds
-            val reviews = !mixed &&
-                (state.kind == NovelCommentKind.REVIEWS || state.kinds == setOf(NovelCommentKind.REVIEWS))
-            val reviewCount = stringResource(MR.strings.leaf_novel_comments_review_count, state.reviewCount)
-            val commentCount = stringResource(MR.strings.leaf_novel_comments_count, state.commentCount)
-            Text(
-                text = when {
-                    !state.loaded -> ""
-                    mixed -> "$reviewCount · $commentCount"
-                    reviews -> reviewCount
-                    else -> commentCount
-                },
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).basicMarquee(repeatDelayMillis = 2_000),
-            )
-
+            // Reviews and comments together stack as two short lines rather than one long one, which
+            // beside the buttons was cut down to a scrolling fragment like "reviews · 527 co".
+            Column(modifier = Modifier.weight(1f)) {
+                if (state.loaded) {
+                    val lines = commentCountLines(context, state)
+                    val style = if (lines.size == 1) {
+                        MaterialTheme.typography.titleSmall
+                    } else {
+                        MaterialTheme.typography.labelMedium
+                    }
+                    lines.forEach { line ->
+                        // A narrow phone leaves the count a sliver beside the buttons: smaller
+                        // type before an ellipsis, so the number itself is never what is lost.
+                        Text(
+                            text = line,
+                            style = style,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = style.fontSize),
+                        )
+                    }
+                }
+            }
             if (state.searching) {
                 val searching = stringResource(MR.strings.leaf_novel_comments_searching)
                 CircularProgressIndicator(
@@ -395,6 +404,41 @@ private fun NovelCommentsHeader(
         }
     }
 }
+
+/**
+ * How many there are, as the sheet and the preview under a chapter both say it: reviews and
+ * comments counted apart while both are showing, else whichever it is, in full and in the
+ * singular where there is one. A thread whose site gave no total counts what arrived.
+ */
+fun commentCountLabel(context: Context, state: NovelCommentsState): String =
+    commentCountLines(context, state).joinToString(" · ")
+
+private fun commentCountLines(context: Context, state: NovelCommentsState): List<String> {
+    val mixed = state.kind == NovelCommentKind.ALL &&
+        NovelCommentKind.REVIEWS in state.kinds && NovelCommentKind.COMMENTS in state.kinds
+    val reviewsOnly = !mixed &&
+        (state.kind == NovelCommentKind.REVIEWS || state.kinds == setOf(NovelCommentKind.REVIEWS))
+    val reviews = state.reviewCount
+    val comments = state.commentCount.takeIf { it > 0 || reviews > 0 } ?: state.roots.size
+    val reviewText = context.countText(
+        reviews,
+        MR.strings.leaf_novel_comments_review_count_one,
+        MR.strings.leaf_novel_comments_review_count,
+    )
+    val commentText = context.countText(
+        comments,
+        MR.strings.leaf_novel_comments_count_one,
+        MR.strings.leaf_novel_comments_count,
+    )
+    return when {
+        mixed -> listOf(reviewText, commentText)
+        reviewsOnly -> listOf(reviewText)
+        else -> listOf(commentText)
+    }
+}
+
+private fun Context.countText(count: Int, one: StringResource, other: StringResource): String =
+    stringResource(if (count == 1) one else other, NumberFormat.getIntegerInstance().format(count))
 
 /**
  * The extensions the comments came from, each a tri-state row, shown only or hidden, exactly as the

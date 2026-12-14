@@ -75,6 +75,7 @@ import leaf.novel.ui.reader.setting.NovelReaderPreferences
 import leaf.novel.ui.reader.setting.NovelReaderTheme
 import leaf.novel.ui.reader.setting.NovelSpeechDivision
 import logcat.LogPriority
+import org.jsoup.Jsoup
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.getAndSet
@@ -472,8 +473,11 @@ class NovelReaderViewModel(
             .getOrNull()
     }
 
-    /** Opens another chapter. */
-    fun setCurrentChapter(index: Int, continuous: Boolean = false) {
+    /**
+     * Opens another chapter; [fromStart] opens it at its title wherever it was left, as the chapter
+     * buttons do.
+     */
+    fun setCurrentChapter(index: Int, continuous: Boolean = false, fromStart: Boolean = false) {
         val chapter = state.value.chapters.getOrNull(index) ?: return
         if (state.value.currentIndex == index) return
 
@@ -496,7 +500,7 @@ class NovelReaderViewModel(
         mutableState.update {
             it.copy(
                 // Scrolled into, a chapter is already on screen where it should be.
-                chapters = if (continuous) it.chapters else it.chapters.openedAt(index),
+                chapters = if (continuous) it.chapters else it.chapters.openedAt(index, fromStart),
                 currentIndex = index,
                 autoScrolling = it.autoScrolling && continuous,
             )
@@ -521,13 +525,14 @@ class NovelReaderViewModel(
     }
 
     /**
-     * Opens a chapter already read at its start, as `ChapterLoader` does for the image reader.
+     * Opens a chapter already read, or any chapter when [fromStart], at its start, as `ChapterLoader`
+     * does for the image reader.
      *
      * Only in memory: the stored position is left until the reader moves, so a chapter opened and
      * closed again has lost nothing.
      */
-    private fun List<Chapter>.openedAt(index: Int): List<Chapter> {
-        val chapter = getOrNull(index)?.takeIf { it.read && it.lastPageRead > 0 } ?: return this
+    private fun List<Chapter>.openedAt(index: Int, fromStart: Boolean = false): List<Chapter> {
+        val chapter = getOrNull(index)?.takeIf { (it.read || fromStart) && it.lastPageRead > 0 } ?: return this
         return toMutableList().apply { this[index] = chapter.copy(lastPageRead = 0) }
     }
 
@@ -967,6 +972,13 @@ class NovelReaderViewModel(
             }
                 .onFailure { logcat(LogPriority.WARN, it) { "Could not save text replacements" } }
         }
+    }
+
+    /** The open chapter's text as the book has it, for the rule editor to count its matches in. */
+    suspend fun currentChapterText(): String? {
+        val chapter = state.value.currentChapter ?: return null
+        val html = awaitChapter(chapter).getOrNull()?.html ?: return null
+        return withContext(Dispatchers.Default) { Jsoup.parse(html).text() }
     }
 
     fun novelTextReplacements(): String =
