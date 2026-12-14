@@ -920,7 +920,9 @@ fun NovelReaderScreen(
     }
 
     if (showTextReplacements) {
+        val chapterText by produceState<String?>(null) { value = viewModel.currentChapterText() }
         NovelTextReplacementDialog(
+            chapterText = chapterText,
             appWideRules = viewModel.novelReaderPreferences.textReplacements.get(),
             novelRules = viewModel.novelTextReplacements(),
             onDismissRequest = { showTextReplacements = false },

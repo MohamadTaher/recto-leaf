@@ -75,6 +75,7 @@ import leaf.novel.ui.reader.setting.NovelReaderPreferences
 import leaf.novel.ui.reader.setting.NovelReaderTheme
 import leaf.novel.ui.reader.setting.NovelSpeechDivision
 import logcat.LogPriority
+import org.jsoup.Jsoup
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.getAndSet
@@ -967,6 +968,13 @@ class NovelReaderViewModel(
             }
                 .onFailure { logcat(LogPriority.WARN, it) { "Could not save text replacements" } }
         }
+    }
+
+    /** The open chapter's text as the book has it, for the rule editor to count its matches in. */
+    suspend fun currentChapterText(): String? {
+        val chapter = state.value.currentChapter ?: return null
+        val html = awaitChapter(chapter).getOrNull()?.html ?: return null
+        return withContext(Dispatchers.Default) { Jsoup.parse(html).text() }
     }
 
     fun novelTextReplacements(): String =
