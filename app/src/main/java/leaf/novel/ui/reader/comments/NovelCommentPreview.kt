@@ -20,8 +20,8 @@ object NovelCommentPreview {
     /** Everything this says that the reader reads, resolved by the caller in its own locale. */
     data class Labels(
         val title: String,
-        /** Formats the thread's size, as "12 comments". */
-        val count: (Int) -> String,
+        /** Says the thread's size, as "12 comments", the way the sheet's header does. */
+        val count: (NovelCommentsState) -> String,
         val viewAll: String,
         val load: String,
         val spoiler: String,
@@ -51,14 +51,9 @@ object NovelCommentPreview {
             .filter { (_, spans) -> spans.any { it.image != null || it.text.isNotBlank() } }
             .take(COUNT)
             .toList()
-        val total = when (state.kind) {
-            NovelCommentKind.ALL -> state.reviewCount + state.commentCount
-            NovelCommentKind.REVIEWS -> state.reviewCount
-            NovelCommentKind.COMMENTS -> state.commentCount
-        }.takeIf { it > 0 } ?: state.roots.size
         val body = when {
             top.isNotEmpty() -> buildString {
-                append(head(labels.count(total), labels.viewAll))
+                append(head(labels.count(state), labels.viewAll))
                 val now = System.currentTimeMillis()
                 top.forEach { (comment, spans) ->
                     val hidden = spoilerGuard || spans.any { it.spoiler }

@@ -71,6 +71,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import leaf.novel.presentation.reader.appbars.NovelBarButtons
 import leaf.novel.presentation.reader.appbars.NovelReaderAppBars
 import leaf.novel.presentation.reader.comments.NovelCommentsSheet
+import leaf.novel.presentation.reader.comments.commentCountLabel
 import leaf.novel.presentation.reader.comments.prefetchCommentMedia
 import leaf.novel.presentation.reader.components.NovelChapterWebView
 import leaf.novel.presentation.reader.components.NovelImageDialog
@@ -1233,16 +1234,7 @@ private fun ChapterContent(
             val context = LocalContext.current
             val commentLabels = NovelCommentPreview.Labels(
                 title = stringResource(MR.strings.leaf_novel_comments),
-                count = {
-                    val res = if (it ==
-                        1
-                    ) {
-                        MR.strings.leaf_novel_comments_count_one
-                    } else {
-                        MR.strings.leaf_novel_comments_count
-                    }
-                    context.stringResource(res, it)
-                },
+                count = { commentCountLabel(context, it) },
                 viewAll = stringResource(MR.strings.leaf_novel_comments_view_all),
                 load = stringResource(MR.strings.leaf_novel_comments_load),
                 spoiler = stringResource(MR.strings.leaf_novel_comments_spoiler),
