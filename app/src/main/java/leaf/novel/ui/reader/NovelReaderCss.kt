@@ -282,6 +282,9 @@ object NovelReaderCss {
         return numberedTitle(text)?.groupValues?.get(2)?.trim() ?: text
     }
 
+    /** A title without the word "Chapter" before its number: "Chapter 12: The Return" is "12: The Return". */
+    fun withoutChapterWord(title: String): String = title.replace(CHAPTER_WORD, "")
+
     private fun numberedTitle(text: String): MatchResult? =
         CHAPTER_NUMBER.matchEntire(text)?.takeIf { it.groupValues[2].isNotBlank() }
 
@@ -609,6 +612,9 @@ object NovelReaderCss {
     private const val CHAPTER_TITLE_CLASS = "leaf-chapter-title"
     private const val CHAPTER_NUMBER_CLASS = "leaf-chapter-number"
     private const val CHAPTER_NAME_CLASS = "leaf-chapter-name"
+
+    /** "Chapter" or "Ch." where a number follows it, for [withoutChapterWord]. */
+    private val CHAPTER_WORD = Regex("""^\s*(chapter|ch\.?)\s*(?=\d)""", RegexOption.IGNORE_CASE)
 
     /**
      * Splits "Vol. 2 Chapter 12: The Return" into its number and its name, so the number can sit

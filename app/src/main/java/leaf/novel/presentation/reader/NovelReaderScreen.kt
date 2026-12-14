@@ -326,7 +326,11 @@ fun NovelReaderScreen(
                 viewModel.setAutoScrolling(enabled)
             }
             NovelReaderAction.READING_RULER -> viewModel.novelReaderPreferences.readingRuler.toggle()
-            NovelReaderAction.SHOW_CHAPTERS -> showChapters = true
+            NovelReaderAction.SHOW_CHAPTERS -> {
+                // The whole height for the list, the page's bars out of its way.
+                if (state.menuVisible) viewModel.toggleMenu()
+                showChapters = true
+            }
             // Gated here and not only where the button is drawn: the same action is also a tap
             // zone, a key, a swipe and a status-bar binding, and a sheet whose source serves no
             // comments draws nothing at all — leaving the reader with a tap that did nothing
@@ -893,6 +897,21 @@ fun NovelReaderScreen(
                     },
                 )
             },
+            between = {
+                NovelChapterDrawer(
+                    visible = showChapters,
+                    manga = state.manga,
+                    chapters = state.chapters,
+                    currentIndex = state.currentIndex,
+                    colors = colors,
+                    onSelectChapter = { index ->
+                        // Straight into the text, as the chapter buttons go, rather than under the bars.
+                        if (state.menuVisible) viewModel.toggleMenu()
+                        openChapter(index)
+                    },
+                    onDismissRequest = { showChapters = false },
+                )
+            },
         )
 
         searchResult?.let { shown ->
@@ -1042,15 +1061,6 @@ fun NovelReaderScreen(
                 openResult(result)
             },
             onDismissRequest = { showSearch = false },
-        )
-    }
-
-    if (showChapters) {
-        NovelChapterSheet(
-            chapters = state.chapters,
-            currentIndex = state.currentIndex,
-            onSelectChapter = ::openChapter,
-            onDismissRequest = { showChapters = false },
         )
     }
 }

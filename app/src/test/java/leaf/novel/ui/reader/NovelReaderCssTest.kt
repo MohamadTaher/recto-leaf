@@ -663,4 +663,13 @@ class NovelReaderCssTest {
         NovelReaderCss.chapterName("Chapter 12") shouldBe "Chapter 12"
         NovelReaderCss.chapterName("Prologue") shouldBe "Prologue"
     }
+
+    @Test
+    fun `the word chapter goes from before a number and nowhere else`() {
+        NovelReaderCss.withoutChapterWord("Chapter 13: Moment of Truth") shouldBe "13: Moment of Truth"
+        NovelReaderCss.withoutChapterWord("Ch. 7 Ash") shouldBe "7 Ash"
+        NovelReaderCss.withoutChapterWord("Chapter 12") shouldBe "12"
+        NovelReaderCss.withoutChapterWord("Chapter of Shadows") shouldBe "Chapter of Shadows"
+        NovelReaderCss.withoutChapterWord("Prologue: Chapter 1") shouldBe "Prologue: Chapter 1"
+    }
 }
