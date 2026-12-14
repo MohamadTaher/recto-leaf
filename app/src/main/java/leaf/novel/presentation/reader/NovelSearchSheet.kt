@@ -3,7 +3,6 @@ package leaf.novel.presentation.reader
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,16 +20,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.AdaptiveSheet
+import leaf.novel.presentation.reader.components.NovelOptionToggle
 import leaf.novel.ui.reader.NovelSearch
 import leaf.novel.ui.reader.NovelSearchResult
 import leaf.novel.ui.reader.NovelSearchState
@@ -71,6 +73,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.secondaryItemAlpha
+import java.text.NumberFormat
 
 /**
  * The book search, as a sheet over the page like the settings and the comments.
@@ -94,8 +97,8 @@ fun NovelSearchSheet(
 
     AdaptiveSheet(onDismissRequest = onDismissRequest) {
         Column(modifier = Modifier.fillMaxHeight(0.9f).navigationBarsPadding().imePadding()) {
-            SearchField(state.query, search::setQuery)
-            SearchOptions(state, search)
+            SearchField(state, search)
+            ScopeSwitch(state.wholeBook, search::setWholeBook)
 
             if (state.running) {
                 LinearProgressIndicator(
@@ -138,7 +141,15 @@ fun NovelSearchSheet(
                     state.query.isBlank() && recent.isNotEmpty() ->
                         RecentSearches(recent, onSearch = search::setQuery, onClear = search::clearHistory)
                     state.query.isBlank() -> Hint(stringResource(MR.strings.leaf_novel_search_empty))
-                    state.results.isEmpty() && !state.running -> Hint(stringResource(MR.strings.leaf_novel_search_none))
+                    state.results.isEmpty() && !state.running -> Hint(
+                        stringResource(
+                            if (state.matchCase || state.wholeWords) {
+                                MR.strings.leaf_novel_search_none_strict
+                            } else {
+                                MR.strings.leaf_novel_search_none
+                            },
+                        ),
+                    )
                     else -> LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxHeight(),
@@ -160,7 +171,9 @@ fun NovelSearchSheet(
 }
 
 @Composable
-private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+private fun SearchField(state: NovelSearchState, search: NovelSearch) {
+    val query = state.query
+    val onQueryChange = search::setQuery
     // Held here rather than read back from the search, so the cursor never trails a keystroke.
     var value by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
     val focus = remember { FocusRequester() }
@@ -183,22 +196,46 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
             .padding(horizontal = MaterialTheme.padding.medium)
             .padding(top = MaterialTheme.padding.medium)
             .focusRequester(focus),
-        placeholder = { Text(stringResource(MR.strings.leaf_novel_search_hint)) },
+        placeholder = {
+            val hint = if (state.wholeBook) {
+                MR.strings.leaf_novel_search_hint
+            } else {
+                MR.strings.leaf_novel_search_hint_chapter
+            }
+            Text(stringResource(hint))
+        },
         leadingIcon = { Icon(MaterialSymbols.Rounded.Search, contentDescription = null) },
-        trailingIcon = if (value.text.isNotEmpty()) {
-            {
-                IconButton(
-                    onClick = {
-                        value = TextFieldValue()
-                        onQueryChange("")
-                        focus.requestFocus()
-                    },
-                ) {
-                    Icon(MaterialSymbols.Rounded.Close, stringResource(MR.strings.action_reset))
+        // The matching options sit in the field they change, as in a code editor's find bar.
+        trailingIcon = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
+                modifier = Modifier.padding(end = if (value.text.isEmpty()) MaterialTheme.padding.small else 0.dp),
+            ) {
+                NovelOptionToggle(
+                    "Aa",
+                    MR.strings.leaf_novel_search_match_case,
+                    state.matchCase,
+                    onCheckedChange = search::setMatchCase,
+                )
+                NovelOptionToggle(
+                    "ab|",
+                    MR.strings.leaf_novel_search_whole_words,
+                    state.wholeWords,
+                    onCheckedChange = search::setWholeWords,
+                )
+                if (value.text.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            value = TextFieldValue()
+                            onQueryChange("")
+                            focus.requestFocus()
+                        },
+                    ) {
+                        Icon(MaterialSymbols.Rounded.Close, stringResource(MR.strings.action_reset))
+                    }
                 }
             }
-        } else {
-            null
         },
         singleLine = true,
         shape = MaterialTheme.shapes.extraLarge,
@@ -207,35 +244,24 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
     )
 }
 
+/** Where to look: an either-or, so a switch of two halves rather than two chips that read as filters. */
 @Composable
-private fun SearchOptions(state: NovelSearchState, search: NovelSearch) {
-    Row(
+private fun ScopeSwitch(wholeBook: Boolean, onWholeBookChange: (Boolean) -> Unit) {
+    SingleChoiceSegmentedButtonRow(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = MaterialTheme.padding.medium),
-        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+            .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
     ) {
-        FilterChip(
-            selected = !state.wholeBook,
-            onClick = { search.setWholeBook(false) },
-            label = { Text(stringResource(MR.strings.leaf_novel_search_chapter)) },
-        )
-        FilterChip(
-            selected = state.wholeBook,
-            onClick = { search.setWholeBook(true) },
-            label = { Text(stringResource(MR.strings.leaf_novel_search_book)) },
-        )
-        FilterChip(
-            selected = state.matchCase,
-            onClick = { search.setMatchCase(!state.matchCase) },
-            label = { Text(stringResource(MR.strings.leaf_novel_search_match_case)) },
-        )
-        FilterChip(
-            selected = state.wholeWords,
-            onClick = { search.setWholeWords(!state.wholeWords) },
-            label = { Text(stringResource(MR.strings.leaf_novel_search_whole_words)) },
-        )
+        listOf(false to MR.strings.leaf_novel_search_chapter, true to MR.strings.leaf_novel_search_book)
+            .forEachIndexed { index, (book, label) ->
+                SegmentedButton(
+                    selected = wholeBook == book,
+                    onClick = { onWholeBookChange(book) },
+                    shape = SegmentedButtonDefaults.itemShape(index, 2),
+                ) {
+                    Text(stringResource(label))
+                }
+            }
     }
 }
 
@@ -244,33 +270,75 @@ private fun SearchOptions(state: NovelSearchState, search: NovelSearch) {
 private fun Summary(state: NovelSearchState, downloading: Int, onDownload: () -> Unit) {
     if (state.query.isBlank()) return
     val found = when {
-        state.running -> stringResource(MR.strings.leaf_novel_search_progress, state.searched, state.toSearch)
+        state.running ->
+            stringResource(MR.strings.leaf_novel_search_progress, count(state.searched), count(state.toSearch))
         state.total > state.results.size ->
-            stringResource(MR.strings.leaf_novel_search_results_capped, state.results.size, state.total)
-        state.total > 0 -> stringResource(MR.strings.leaf_novel_search_results, state.total, state.chapterCount)
+            stringResource(MR.strings.leaf_novel_search_results_capped, count(state.results.size), count(state.total))
+        state.total == 1 -> stringResource(MR.strings.leaf_novel_search_result_one)
+        state.chapterCount == 1 -> stringResource(MR.strings.leaf_novel_search_results_one_chapter, count(state.total))
+        state.total > 0 ->
+            stringResource(MR.strings.leaf_novel_search_results, count(state.total), count(state.chapterCount))
         else -> null
     }
     found?.let { SummaryLine(it) }
     if (state.skipped > 0) {
+        var confirming by remember { mutableStateOf(false) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             SummaryLine(
-                text = if (downloading > 0) {
-                    stringResource(MR.strings.leaf_novel_search_downloading, downloading)
-                } else {
-                    stringResource(MR.strings.leaf_novel_search_skipped, state.skipped)
+                text = when {
+                    downloading == 1 -> stringResource(MR.strings.leaf_novel_search_downloading_one)
+                    downloading > 0 -> stringResource(MR.strings.leaf_novel_search_downloading, count(downloading))
+                    state.skipped == 1 -> stringResource(MR.strings.leaf_novel_search_skipped_one)
+                    else -> stringResource(MR.strings.leaf_novel_search_skipped, count(state.skipped))
                 },
                 modifier = Modifier.weight(1f),
             )
             // Offered once the search has finished counting, and only until the download is under way.
             if (!state.running && downloading == 0) {
-                TextButton(onClick = onDownload, modifier = Modifier.padding(end = MaterialTheme.padding.small)) {
+                TextButton(
+                    onClick = { confirming = true },
+                    modifier = Modifier.padding(end = MaterialTheme.padding.small),
+                ) {
                     Text(stringResource(MR.strings.leaf_novel_search_download))
                 }
             }
         }
+        // A whole book can be thousands of chapters, too much to start on a single tap.
+        if (confirming) {
+            AlertDialog(
+                onDismissRequest = { confirming = false },
+                title = {
+                    Text(
+                        if (state.skipped == 1) {
+                            stringResource(MR.strings.leaf_novel_search_download_title_one)
+                        } else {
+                            stringResource(MR.strings.leaf_novel_search_download_title, count(state.skipped))
+                        },
+                    )
+                },
+                text = { Text(stringResource(MR.strings.leaf_novel_search_download_text)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirming = false
+                            onDownload()
+                        },
+                    ) {
+                        Text(stringResource(MR.strings.action_download))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirming = false }) {
+                        Text(stringResource(MR.strings.action_cancel))
+                    }
+                },
+            )
+        }
     }
     Spacer(Modifier.height(MaterialTheme.padding.extraSmall))
 }
+
+private fun count(value: Int): String = NumberFormat.getIntegerInstance().format(value)
 
 @Composable
 private fun SummaryLine(text: String, modifier: Modifier = Modifier) {
