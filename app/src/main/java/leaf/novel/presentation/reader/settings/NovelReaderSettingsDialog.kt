@@ -724,6 +724,13 @@ private fun ColumnScope.AdvancedPage(
         pref = novelReaderPreferences.publisherPreview,
     )
 
+    SectionHeading(MR.strings.leaf_novel_reader_heading_startup)
+
+    CheckboxItem(
+        label = stringResource(MR.strings.leaf_novel_reader_open_last_novel),
+        pref = novelReaderPreferences.openLastNovelOnStartup,
+    )
+
     SectionHeading(MR.strings.label_backup)
 
     SettingBoxRow(

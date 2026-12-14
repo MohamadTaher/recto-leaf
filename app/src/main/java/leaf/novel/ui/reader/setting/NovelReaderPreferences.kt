@@ -128,6 +128,10 @@ class NovelReaderPreferences(
     val disableTouchEdge: Preference<Boolean> =
         preferenceStore.getBoolean("leaf_novel_disable_touch_edge", false)
 
+    /** Opens the novel read last whenever the app is started from the launcher. */
+    val openLastNovelOnStartup: Preference<Boolean> =
+        preferenceStore.getBoolean("leaf_novel_open_last_on_startup", false)
+
     // region Mini status bar
 
     val showStatusBar: Preference<Boolean> =

@@ -5,9 +5,11 @@ import android.content.Intent
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.manga.interactor.GetManga
 
 /**
@@ -20,7 +22,17 @@ import tachiyomi.domain.manga.interactor.GetManga
 @SingleIn(AppScope::class)
 class NovelReaderRouter(
     private val getManga: GetManga,
+    private val getHistory: GetHistory,
 ) {
+
+    /** The reader on the last chapter read of the novel read most recently, or null for none. */
+    suspend fun lastNovelIntent(context: Context): Intent? {
+        // History holds manga and novels alike, newest first, one row for each title.
+        val last = getHistory.subscribe("").first()
+            .firstOrNull { getManga.await(it.mangaId)?.isNovel == true }
+            ?: return null
+        return NovelReaderActivity.newIntent(context, last.mangaId, last.chapterId)
+    }
 
     /**
      * The novel-reader intent for [intent], or null when it is a manga and the image reader should
