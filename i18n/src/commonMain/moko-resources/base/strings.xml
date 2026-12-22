@@ -1372,7 +1372,7 @@
     <string name="leaf_novel_comments_count_one">%1$s comment</string>
     <string name="leaf_novel_comments_feed_count">%1$s · %2$d</string>
     <string name="leaf_novel_comments_empty">No comments on this chapter yet</string>
-    <string name="leaf_novel_comments_empty_novel">No comments on this novel yet</string>
+    <string name="leaf_novel_comments_empty_novel">No comments on this title yet</string>
     <string name="leaf_novel_comments_load">Load comments</string>
     <string name="leaf_novel_comments_load_more">Load more comments</string>
     <string name="leaf_novel_comments_view_all">View all</string>
@@ -1399,7 +1399,7 @@
     <string name="leaf_novel_comments_replying_to">Replying to %1$s</string>
     <string name="leaf_novel_comments_post">Post</string>
     <string name="leaf_novel_comments_requires_account">Posting needs an account on this site</string>
-    <string name="leaf_novel_comments_searching">Looking for this novel on your other extensions…</string>
+    <string name="leaf_novel_comments_searching">Looking for this title on your other extensions…</string>
     <string name="leaf_novel_comments_kind_all">Reviews and comments</string>
     <string name="leaf_novel_comments_kind_reviews">Reviews only</string>
     <string name="leaf_novel_comments_kind_comments">Comments only</string>

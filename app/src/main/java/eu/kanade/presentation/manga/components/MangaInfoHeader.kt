@@ -191,7 +191,7 @@ fun MangaActionRow(
     onTrackingClicked: () -> Unit,
     onEditIntervalClicked: (() -> Unit)?,
     onEditCategory: (() -> Unit)?,
-    // [recto-leaf] Novel discussions; null for manga or when the reader disables comments.
+    // [recto-leaf] The discussion; null when no source has one or the reader disables comments.
     onNovelCommentsClicked: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {

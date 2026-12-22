@@ -3,6 +3,7 @@ package leaf.novel.presentation.manga
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,7 +20,7 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.presentation.core.util.collectAsState
 
 /**
- * The novel's comments from its own source and other installed sources, on its detail screen.
+ * An entry's comments from its own source and other installed sources, on its detail screen.
  *
  * A chapter's comments are about that chapter and belong in the reader. A novel's are about the
  * book, and a tab in the reader was the wrong home for them: it asked someone mid-chapter to leave
@@ -34,28 +35,32 @@ import tachiyomi.presentation.core.util.collectAsState
  * This way the seam is a nullable lambda: the action row gains one parameter with a default and one
  * guarded button, and everything else lives here.
  *
- * Returns null — which is what withdraws the button — on a manga and when the reader has turned
- * comments off. A novel whose own source has no novel feed can still have comments elsewhere.
+ * Returns null — which is what withdraws the button — when the reader has turned comments off, and
+ * on a manga while no installed manga source has any. A novel always has the button: its own source
+ * may have no novel feed and there can still be comments elsewhere.
  */
 @Composable
 fun novelCommentsAction(manga: Manga, source: Source): (() -> Unit)? {
-    // A screen's entry is a manga or a novel for its whole life, so the slots below are never skipped
-    // on one composition and run on the next.
-    if (!manga.isNovel) return null
     val context = LocalContext.current
     val graph = remember { context.appGraph }
     val preferences = graph.novelReaderPreferences
     val enabled by preferences.commentsEnabled.collectAsState()
     val scope = rememberCoroutineScope()
 
-    // Bound once per novel. The scope is the action row's, so leaving the screen, or scrolling the
+    // Bound once per entry. The scope is the action row's, so leaving the screen, or scrolling the
     // row away, cancels whatever is still being fetched; what arrived is in the cache.
+    val matcher = remember(manga.id) {
+        NovelCommentMatcher.installed(graph.sourceManager, graph.sourcePreferences, novels = manga.isNovel)
+    }
+    val offered by produceState(manga.isNovel, matcher, source.id) {
+        value = manga.isNovel || matcher.offers(source, NovelCommentScope.NOVEL)
+    }
     val comments = remember(manga.id, source.id) {
         NovelComments(
             scope = scope,
             preferences = preferences,
             commentScope = NovelCommentScope.NOVEL,
-            matcher = NovelCommentMatcher.installed(graph.sourceManager, graph.sourcePreferences),
+            matcher = matcher,
             allowCrossSourceOnly = true,
             cache = NovelCommentCache.shared,
         ).apply { bind(source, manga) }
@@ -63,7 +68,7 @@ fun novelCommentsAction(manga: Manga, source: Source): (() -> Unit)? {
     var showing by rememberSaveable(manga.id) { mutableStateOf(false) }
 
     // Every `remember` above runs whatever the answer is, so the slots either side of this stay put.
-    if (!enabled || !comments.supported) return null
+    if (!enabled || !offered || !comments.supported) return null
 
     if (showing) {
         NovelCommentsSheet(

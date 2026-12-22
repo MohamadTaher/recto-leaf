@@ -400,7 +400,7 @@ private fun MangaScreenSmallImpl(
                             onTrackingClicked = onTrackingClicked,
                             onEditIntervalClicked = onEditIntervalClicked,
                             onEditCategory = onEditCategoryClicked,
-                            // [recto-leaf] the novel's discussion; null on a manga
+                            // [recto-leaf] the discussion of the title; null when no source has one
                             onNovelCommentsClicked = novelCommentsAction(state.manga, state.source),
                         )
                     }
@@ -622,7 +622,7 @@ fun MangaScreenLargeImpl(
                             onTrackingClicked = onTrackingClicked,
                             onEditIntervalClicked = onEditIntervalClicked,
                             onEditCategory = onEditCategoryClicked,
-                            // [recto-leaf] the novel's discussion; null on a manga
+                            // [recto-leaf] the discussion of the title; null when no source has one
                             onNovelCommentsClicked = novelCommentsAction(state.manga, state.source),
                         )
                         ExpandableMangaDescription(

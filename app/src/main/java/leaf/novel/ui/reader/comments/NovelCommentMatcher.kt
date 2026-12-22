@@ -14,6 +14,7 @@ import leaf.novel.api.NovelCommentChapterSource
 import leaf.novel.api.NovelCommentFeedSource
 import leaf.novel.api.NovelCommentScope
 import leaf.novel.api.NovelCommentSource
+import leaf.novel.api.NovelSource
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
@@ -46,6 +47,10 @@ class NovelCommentMatcher(
     /** Every source a match may come from. */
     private val sources: suspend () -> List<Source>,
 ) {
+
+    /** Whether [primary] or any other source could have comments for [scope], without asking a site. */
+    suspend fun offers(primary: Source, scope: NovelCommentScope): Boolean =
+        (sources() + primary).any { (it as? NovelCommentSource)?.serves(scope) == true }
 
     /** One lock per chapter list, so the reader's prefetch cannot fetch the same long list three times. */
     private val locks = ConcurrentHashMap<ChaptersKey, Mutex>()
@@ -168,11 +173,22 @@ class NovelCommentMatcher(
         /** How old a chapter list has to be before a chapter missing from it is looked for again. */
         private val MISS_MAX_AGE = 10.minutes.inWholeMilliseconds
 
-        /** The sources global search would use: installed, enabled, and in an enabled language. */
-        fun installed(sourceManager: SourceManager, preferences: SourcePreferences) = NovelCommentMatcher {
+        /**
+         * The sources global search would use: installed, enabled, and in an enabled language.
+         *
+         * Only those for [novels], or only those for manga. A novel and its comic adaptation share a
+         * title and not a chapter list, so each would bring the other's discussion in under the wrong one.
+         */
+        fun installed(
+            sourceManager: SourceManager,
+            preferences: SourcePreferences,
+            novels: Boolean = true,
+        ) = NovelCommentMatcher {
             val languages = preferences.enabledLanguages.get()
             val disabled = preferences.disabledSources.get()
-            sourceManager.getOnlineSources().filter { it.lang in languages && it.id.toString() !in disabled }
+            sourceManager.getOnlineSources().filter {
+                it.lang in languages && it.id.toString() !in disabled && (it is NovelSource) == novels
+            }
         }
 
         /**
