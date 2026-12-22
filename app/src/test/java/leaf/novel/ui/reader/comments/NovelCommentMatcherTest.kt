@@ -1,8 +1,15 @@
 package leaf.novel.ui.reader.comments
 
+import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.online.HttpSource
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -13,7 +20,9 @@ import leaf.novel.api.NovelCommentChapterSource
 import leaf.novel.api.NovelCommentPage
 import leaf.novel.api.NovelCommentRequest
 import leaf.novel.api.NovelCommentScope
+import leaf.novel.api.NovelHttpSource
 import org.junit.jupiter.api.Test
+import tachiyomi.domain.source.service.SourceManager
 import kotlin.time.Duration.Companion.minutes
 
 /**
@@ -67,6 +76,50 @@ class NovelCommentMatcherTest {
         novelOnly.searches shouldBe emptyList()
         matcher.find(own, novel("Shadow Slave"), NovelCommentScope.NOVEL).toList()
             .map { it.source.id } shouldBe listOf(2L)
+    }
+
+    @Test
+    fun `a manga is only looked for on manga sources and a novel on novel ones`() = runBlocking<Unit> {
+        val manga = onlineSource<HttpSource>(id = 2L)
+        val novel = onlineSource<NovelHttpSource>(id = 3L)
+        val sourceManager = mockk<SourceManager> { coEvery { getOnlineSources() } returns listOf(manga, novel) }
+        val preferences = mockk<SourcePreferences> {
+            every { enabledLanguages.get() } returns setOf("en")
+            every { disabledSources.get() } returns emptySet()
+        }
+
+        suspend fun searched(novels: Boolean) =
+            NovelCommentMatcher.installed(sourceManager, preferences, novels)
+                .also { it.find(null, novel("Shadow Slave")) { source -> source }.toList() }
+
+        searched(novels = false)
+        coVerify(exactly = 1) { manga.getSearchManga(any(), any(), any()) }
+        coVerify(exactly = 0) { novel.getSearchManga(any(), any(), any()) }
+        searched(novels = true)
+        coVerify(exactly = 1) { manga.getSearchManga(any(), any(), any()) }
+        coVerify(exactly = 1) { novel.getSearchManga(any(), any(), any()) }
+    }
+
+    @Test
+    fun `comments are offered only when some source serves the scope`() = runBlocking<Unit> {
+        val silent = onlineSource<HttpSource>(id = 1L)
+        val titleOnly = FakeCommentSource(
+            NovelCommentCapabilities(scopes = setOf(NovelCommentScope.NOVEL)),
+            id = 2L,
+            respond = empty,
+        )
+        fun matcher(vararg others: Source) = NovelCommentMatcher { others.toList() }
+
+        matcher().offers(silent, NovelCommentScope.NOVEL) shouldBe false
+        matcher(titleOnly).offers(silent, NovelCommentScope.NOVEL) shouldBe true
+        matcher(titleOnly).offers(silent, NovelCommentScope.CHAPTER) shouldBe false
+        matcher().offers(titleOnly, NovelCommentScope.NOVEL) shouldBe true
+        titleOnly.searches shouldBe emptyList()
+    }
+
+    private inline fun <reified T : HttpSource> onlineSource(id: Long): T = mockk(relaxed = true) {
+        every { this@mockk.id } returns id
+        every { lang } returns "en"
     }
 
     @Test
