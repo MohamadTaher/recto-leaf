@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
+import leaf.novel.presentation.reader.comments.MangaReaderCommentsButton
 import mihon.icons.custommaterialsymbols.CustomMaterialSymbols
 import mihon.icons.custommaterialsymbols.rounded.CropOff
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -62,5 +63,8 @@ fun ReaderBottomBar(
                 contentDescription = stringResource(MR.strings.action_settings),
             )
         }
+
+        // [recto-leaf] the chapter's comments; draws nothing while no installed source has any
+        MangaReaderCommentsButton()
     }
 }
