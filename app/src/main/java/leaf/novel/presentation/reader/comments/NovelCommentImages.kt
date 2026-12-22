@@ -48,6 +48,7 @@ import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import kotlinx.coroutines.runBlocking
@@ -56,6 +57,7 @@ import leaf.novel.api.NovelComment
 import leaf.novel.ui.reader.comments.NovelCommentPreview
 import leaf.novel.ui.reader.loader.NovelEpubAssetServer
 import leaf.novel.ui.reader.loader.VIRTUAL_ORIGIN
+import mihon.app.di.appGraph
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Close
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -211,9 +213,14 @@ private fun commentImageLoader(context: Context): ImageLoader {
     } else {
         GifDecoder.Factory()
     }
-    // The app's decoder declines GIFs, so this is reached before the static fallback.
+    val network = context.appGraph.networkHelper
+    // Setting components replaces the app's, so its client is named again: Coil's own goes out as
+    // plain okhttp, which some picture hosts refuse.
     return SingletonImageLoader.get(context).newBuilder()
-        .components { add(animated) }
+        .components {
+            add(OkHttpNetworkFetcherFactory({ network.client }))
+            add(animated)
+        }
         .build()
         .also { commentLoader = it }
 }
