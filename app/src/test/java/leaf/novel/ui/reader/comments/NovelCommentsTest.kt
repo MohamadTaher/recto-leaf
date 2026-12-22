@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
+import eu.kanade.tachiyomi.source.online.HttpSource
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -944,6 +945,57 @@ class NovelCommentsTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun `an extension without the comment interface is read by name and still opens its own site`() =
+        runBlocking<Unit> {
+            val source = PlainExtension()
+            val scope = confinedScope()
+            try {
+                val comments = NovelComments(
+                    scope = scope,
+                    preferences = preferences(),
+                    commentScope = NovelCommentScope.NOVEL,
+                )
+                comments.bind(source, Manga.create().copy(title = "Shadow Slave", url = "/shadow-slave"))
+                comments.supported shouldBe true
+                comments.open()
+                waitFor("the extension's comments") { comments.state.value.roots.singleOrNull()?.body == "hi" }
+
+                val root = comments.state.value.roots.single()
+                comments.verification()?.sourceId shouldBe source.id
+                comments.page(root)?.url shouldBe "https://site.test/shadow-slave"
+                comments.referer(root) shouldBe "https://site.test/"
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    /** A website's source as Keiyoushi builds them: the two functions, and no interface that names them. */
+    @Suppress("unused")
+    private class PlainExtension : HttpSource() {
+        override val id = 5L
+        override val name = "Site"
+        override val lang = "en"
+        override val baseUrl = "https://site.test"
+        override val supportsLatest = false
+        override fun getMangaUrl(manga: SManga) = baseUrl + manga.url
+
+        fun getCommentFeeds() = """[{"key":"comments","label":"Comments","scopes":["manga"]}]"""
+        suspend fun getComments(request: String) = """{"comments":[{"id":"1","body":"hi","author":"Ann"}]}"""
+
+        override suspend fun getPopularManga(page: Int): MangasPage = error("unused")
+        override suspend fun getLatestUpdates(page: Int): MangasPage = error("unused")
+        override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage =
+            error("unused")
+        override suspend fun getMangaUpdate(
+            manga: SManga,
+            chapters: List<SChapter>,
+            fetchDetails: Boolean,
+            fetchChapters: Boolean,
+        ): SMangaUpdate = error("unused")
+        override suspend fun getPageList(chapter: SChapter): List<Page> = error("unused")
     }
 
     /** A controller that also looks for the novel on the [sources] after the first, which is its own. */

@@ -72,7 +72,7 @@ class NovelCommentMatcher(
         novel: SManga,
         scope: NovelCommentScope,
     ): Flow<NovelCommentMatch<NovelCommentSource>> =
-        find(primary, novel) { (it as? NovelCommentSource)?.takeIf { source -> source.serves(scope) } }
+        find(primary, novel) { ExtensionComments.of(it)?.takeIf { source -> source.serves(scope) } }
 
     /**
      * [novel] on every other source [pick] keeps, with everything [find] above says about how.
