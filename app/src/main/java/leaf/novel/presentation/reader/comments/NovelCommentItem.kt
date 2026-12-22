@@ -86,8 +86,9 @@ import tachiyomi.presentation.core.i18n.stringResource
  * One comment: a header row, the body beneath it, and the line that ties it to its replies — the
  * same shape whichever extension the comment came from.
  *
- * The header is one line centred on the avatar: the name and the date on the left, the rating and
- * the extension on the right. Whatever a site adds of its own to a user — a tier, a title, a
+ * The header sits beside the avatar in two rows: the name with the rating across the top, the date
+ * with the extension across the bottom (the extension alone, in the rating's place, when there is
+ * no rating), and one row when there is nothing for the second. Whatever a site adds of its own to a user — a tier, a title, a
  * tagline — is left out, because no two sites mean the same thing by one. The site's page opens from
  * the end of the vote row, and a long press on the text copies it.
  *
@@ -204,47 +205,32 @@ fun NovelCommentItem(
                 stringResource(MR.strings.leaf_novel_comments_pinned).takeIf { comment.pinned },
                 "+$hiddenCount".takeIf { collapsed && hiddenCount > 0 },
             )
-            // One line, level with the avatar the way Reddit sets it: the name and the date on the
-            // left, the rating (or the site's verdict) and the extension on the right.
-            HeaderRow(
+            val source: (@Composable () -> Unit)? = sourceName?.let { { HeaderLabel(it) } }
+            HeaderGrid(
                 modifier = Modifier.weight(1f),
-                start = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = if (comment.deleted) {
-                                stringResource(MR.strings.leaf_novel_comments_deleted)
-                            } else {
-                                comment.author
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (comment.byUploader) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (details.isNotEmpty()) HeaderLabel(details.joinToString(" · ", prefix = " · "))
-                    }
+                topStart = {
+                    Text(
+                        text = if (comment.deleted) {
+                            stringResource(MR.strings.leaf_novel_comments_deleted)
+                        } else {
+                            comment.author
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (comment.byUploader) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
                 },
-                end = if (rating != null || verdict != null || sourceName != null) {
-                    {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            when {
-                                rating != null -> NovelCommentRatingRow(rating)
-                                verdict != null -> NovelCommentReactionRow(verdict)
-                            }
-                            sourceName?.let { HeaderLabel(it) }
-                        }
-                    }
-                } else {
-                    null
-                },
+                // The rating's place: the stars, else the site's verdict, else the extension.
+                topEnd = rating?.let { { NovelCommentRatingRow(it) } }
+                    ?: verdict?.let { { NovelCommentReactionRow(it) } }
+                    ?: source,
+                bottomStart = details.takeIf { it.isNotEmpty() }?.let { { HeaderLabel(it.joinToString(" · ")) } },
+                bottomEnd = source.takeIf { rating != null || verdict != null },
             )
         }
 
@@ -485,6 +471,29 @@ fun NovelCommentRepliesRow(
     }
 }
 
+/**
+ * The header beside the avatar, as two rows: the name with the rating across the top, the date with
+ * the extension across the bottom.
+ *
+ * Rows rather than two side-by-side columns, because what has to line up is across: the date and
+ * the extension are one line and are centred on it together, whatever either side is set in. With
+ * nothing for the bottom row, the top one sits level with the avatar.
+ */
+@Composable
+private fun HeaderGrid(
+    topStart: @Composable () -> Unit,
+    topEnd: (@Composable () -> Unit)?,
+    bottomStart: (@Composable () -> Unit)?,
+    bottomEnd: (@Composable () -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val twoRows = bottomStart != null || bottomEnd != null
+    Column(modifier = modifier.fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+        HeaderRow(topStart, topEnd)
+        if (twoRows) HeaderRow(bottomStart, bottomEnd)
+    }
+}
+
 @Composable
 private fun HeaderRow(
     start: (@Composable () -> Unit)?,
@@ -506,8 +515,7 @@ private fun HeaderLabel(text: String) {
         text = text,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        // The name's size, so the name and the date read as one line, as on YouTube.
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
