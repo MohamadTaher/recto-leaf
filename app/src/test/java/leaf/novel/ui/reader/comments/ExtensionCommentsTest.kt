@@ -1,6 +1,8 @@
 package leaf.novel.ui.reader.comments
 
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.model.Comment
+import eu.kanade.tachiyomi.source.model.CommentsPage
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import io.kotest.assertions.throwables.shouldThrow
@@ -9,11 +11,6 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
 import leaf.novel.api.NovelComment
 import leaf.novel.api.NovelCommentConformance
 import leaf.novel.api.NovelCommentFeedSource
@@ -30,20 +27,30 @@ import java.io.IOException
 /** The functions are found by name in code this app never compiles against, so only a test holds them. */
 class ExtensionCommentsTest {
 
-    /** What an extension looks like from here: a plain source with two functions no interface names. */
+    /** What an extension looks like from here: a plain source with functions no interface names. */
     @Suppress("unused")
     private class Extension(
-        private val feeds: String = FEEDS,
-        private val respond: suspend (String) -> String = { """{"comments":[]}""" },
+        val supportsComments: Boolean = true,
+        val supportsReviews: Boolean = true,
+        private val respond: suspend (List<Any?>) -> CommentsPage = { CommentsPage(emptyList(), null) },
     ) : Source by FakeCommentSource(id = 7L, name = "site", respond = { error("not asked") }) {
-        fun getCommentFeeds() = feeds
-        suspend fun getComments(request: String): String = respond(request)
+        suspend fun fetchCommentList(manga: SManga, chapter: SChapter?, page: String?): CommentsPage =
+            respond(listOf("comments", manga, chapter, page))
+
+        suspend fun fetchReviewList(manga: SManga, page: String?): CommentsPage =
+            respond(listOf("reviews", manga, page))
+
+        suspend fun fetchReplyList(
+            manga: SManga,
+            chapter: SChapter?,
+            commentId: String,
+            page: String?,
+        ): CommentsPage = respond(listOf("replies", manga, chapter, commentId, page))
     }
 
     private val manga = SManga.create().apply {
         url = "/series/a"
         title = "A"
-        memo = JsonObject(mapOf("slug" to JsonPrimitive("a-1")))
     }
     private val chapter = SChapter.create().apply {
         url = "/series/a/chapter/2"
@@ -59,8 +66,21 @@ class ExtensionCommentsTest {
             parent = parent?.let { NovelComment(id = it, body = "", author = "") },
         )
 
+    private suspend fun bodyOf(markdown: String): String {
+        val page = CommentsPage(listOf(Comment("1", "Ann", markdown)), null)
+        return ExtensionComments.of(Extension { page })!!.getComments(request()).comments.single().body
+    }
+
     @Test
-    fun `reads the feeds and keeps the extension's identity`() {
+    fun `an extension read by name counts as offering comments`() = runBlocking<Unit> {
+        val matcher = NovelCommentMatcher { emptyList() }
+        matcher.offers(Extension(), NovelCommentScope.CHAPTER) shouldBe true
+        matcher.offers(Extension(supportsComments = false), NovelCommentScope.CHAPTER) shouldBe false
+        matcher.offers(Extension(supportsComments = false), NovelCommentScope.NOVEL) shouldBe true
+    }
+
+    @Test
+    fun `offers what the extension supports and keeps its identity`() {
         val source = ExtensionComments.of(Extension()).shouldNotBeNull() as NovelCommentFeedSource
 
         source.id shouldBe 7L
@@ -69,15 +89,17 @@ class ExtensionCommentsTest {
             "comments" to setOf(NovelCommentScope.NOVEL, NovelCommentScope.CHAPTER),
             "reviews" to setOf(NovelCommentScope.NOVEL),
         )
-        source.commentFeeds.map { it.capabilities.lazyReplies } shouldBe listOf(true, false)
         NovelCommentConformance.check(source).filter { "commentCapabilities" !in it } shouldBe emptyList()
+
+        val commentsOnly = ExtensionComments.of(Extension(supportsReviews = false)) as NovelCommentFeedSource
+        commentsOnly.commentFeeds.map { it.key } shouldBe listOf("comments")
     }
 
     @Test
-    fun `a source without the functions or with unreadable feeds has no comments`() {
+    fun `a source without the functions or that supports neither has no comments`() {
         val plain = object : Source by Extension() {}
         ExtensionComments.of(plain).shouldBeNull()
-        ExtensionComments.of(Extension(feeds = "nonsense")).shouldBeNull()
+        ExtensionComments.of(Extension(supportsComments = false, supportsReviews = false)).shouldBeNull()
     }
 
     @Test
@@ -88,61 +110,86 @@ class ExtensionCommentsTest {
 
     @Test
     fun `asks for what was requested`() = runBlocking<Unit> {
-        val asked = mutableListOf<JsonObject>()
+        val asked = mutableListOf<List<Any?>>()
         val source = ExtensionComments.of(
             Extension {
-                asked += Json.parseToJsonElement(it).jsonObject
-                """{"comments":[]}"""
+                asked += it
+                CommentsPage(emptyList(), null)
             },
         ) as NovelCommentFeedSource
+        val (comments, reviews) = source.commentFeeds
 
-        source.getComments(request(chapter, page = 3, cursor = "next", parent = "9"), source.commentFeeds[0])
-        source.getComments(request(), source.commentFeeds[1])
+        source.getComments(request(chapter), comments)
+        source.getComments(request(page = 2, cursor = "20"), comments)
+        source.getComments(request(page = 2, cursor = "20"), reviews)
+        source.getComments(request(chapter, parent = "9"), comments)
+        source.getComments(request(page = 2, cursor = "next", parent = "9"), reviews)
 
-        asked[0]["feed"] shouldBe JsonPrimitive("comments")
-        asked[0]["manga"]!!.jsonObject["url"] shouldBe JsonPrimitive("/series/a")
-        asked[0]["manga"]!!.jsonObject["memo"] shouldBe manga.memo
-        asked[0]["chapter"]!!.jsonObject["url"] shouldBe JsonPrimitive("/series/a/chapter/2")
-        asked[0]["page"] shouldBe JsonPrimitive(3)
-        asked[0]["cursor"] shouldBe JsonPrimitive("next")
-        asked[0]["parent"] shouldBe JsonPrimitive("9")
-        asked[1]["feed"] shouldBe JsonPrimitive("reviews")
-        asked[1]["chapter"] shouldBe JsonNull
-        asked[1]["parent"] shouldBe JsonNull
+        asked shouldBe listOf(
+            listOf("comments", manga, chapter, null),
+            listOf("comments", manga, null, "20"),
+            listOf("reviews", manga, "20"),
+            listOf("replies", manga, chapter, "9", null),
+            listOf("replies", manga, null, "9", "next"),
+        )
     }
 
     @Test
-    fun `reads comments, replies and feedback from a function that suspends`() = runBlocking<Unit> {
+    fun `reads comments, nested replies and feedback from a function that suspends`() = runBlocking<Unit> {
+        val nested = Comment("3", "Cy", "deep")
+        val reply = Comment("2", "Bo", "yo", likes = 1, replies = listOf(nested))
+        val first = Comment(
+            id = "1",
+            author = "Ann",
+            body = "hi",
+            postedAt = 5,
+            likes = 7,
+            dislikes = 2,
+            rating = 85,
+            replies = listOf(reply),
+            replyCount = 3,
+        )
         val source = ExtensionComments.of(
             Extension {
                 delay(5)
-                """
-                {"hasNextPage":true,"nextCursor":"c","total":40,"added":"later","comments":[
-                  {"id":"1","body":"<b>hi</b>","author":"Ann","postedAt":5,"likes":7,"dislikes":2,
-                   "rating":{"value":9.0,"maximum":10.0},"replyCount":3,"url":"https://site/1",
-                   "replies":[{"id":"2","body":"yo","author":"Bo","likes":1}]}]}
-                """
+                CommentsPage(listOf(first), nextPage = "20")
             },
         ) as NovelCommentFeedSource
 
         val page = source.getComments(request(), source.commentFeeds[0])
 
-        Triple(page.hasNextPage, page.nextCursor, page.total) shouldBe Triple(true, "c", 40)
+        (page.hasNextPage to page.nextCursor) shouldBe (true to "20")
         val comment = page.comments.single()
         comment shouldBe NovelComment(
             id = "1",
-            body = "<b>hi</b>",
+            body = "<p>hi</p>",
             author = "Ann",
             postedAt = 5L,
             score = 5,
             replyCount = 3,
-            permalink = "https://site/1",
-            replies = listOf(NovelComment(id = "2", body = "yo", author = "Bo", score = 1)),
+            replies = listOf(
+                NovelComment(
+                    id = "2",
+                    body = "<p>yo</p>",
+                    author = "Bo",
+                    score = 1,
+                    replyCount = 1,
+                    replies = listOf(NovelComment(id = "3", body = "<p>deep</p>", author = "Cy")),
+                ),
+            ),
         )
         val feedback = source as NovelCommentFeedbackSource
         feedback.getCommentFeedback(comment) shouldBe
-            NovelCommentFeedback(rating = NovelCommentRating(9.0, 10.0), likes = 7, dislikes = 2)
+            NovelCommentFeedback(rating = NovelCommentRating(8.5, 10.0), likes = 7, dislikes = 2)
         feedback.getCommentFeedback(comment.replies.single()).likes shouldBe 1
+    }
+
+    @Test
+    fun `a body's Markdown becomes HTML, and its escaped text stays text`() = runBlocking<Unit> {
+        bodyOf("one\ntwo") shouldBe "<p>one<br />two</p>"
+        bodyOf("**bold** ![](https://site/a.gif?w=1&h=2)") shouldBe
+            "<p><strong>bold</strong> <img src=\"https://site/a.gif?w=1&amp;h=2\" alt=\"\" /></p>"
+        bodyOf("""\<b> 2 \* 3 \_x\_""") shouldBe "<p>&lt;b&gt; 2 * 3 _x_</p>"
     }
 
     @Test
@@ -156,12 +203,5 @@ class ExtensionCommentsTest {
             )!!
             shouldThrow<IOException> { source.getComments(request()) }.message shouldBe "HTTP 503"
         }
-    }
-
-    private companion object {
-        const val FEEDS = """[
-            {"key":"comments","label":"Comments","scopes":["manga","chapter"],"lazyReplies":true},
-            {"key":"reviews","label":"Reviews","scopes":["manga"]}
-        ]"""
     }
 }

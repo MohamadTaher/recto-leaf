@@ -1,6 +1,8 @@
 package leaf.novel.ui.reader.comments
 
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.model.Comment
+import eu.kanade.tachiyomi.source.model.CommentsPage
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.Page
@@ -961,7 +963,7 @@ class NovelCommentsTest {
                 comments.bind(source, Manga.create().copy(title = "Shadow Slave", url = "/shadow-slave"))
                 comments.supported shouldBe true
                 comments.open()
-                waitFor("the extension's comments") { comments.state.value.roots.singleOrNull()?.body == "hi" }
+                waitFor("the extension's comments") { comments.state.value.roots.singleOrNull()?.body == "<p>hi</p>" }
 
                 val root = comments.state.value.roots.single()
                 comments.verification()?.sourceId shouldBe source.id
@@ -972,7 +974,7 @@ class NovelCommentsTest {
             }
         }
 
-    /** A website's source as Keiyoushi builds them: the two functions, and no interface that names them. */
+    /** A website's source as Keiyoushi builds them: the functions, and no interface that names them. */
     @Suppress("unused")
     private class PlainExtension : HttpSource() {
         override val id = 5L
@@ -982,8 +984,9 @@ class NovelCommentsTest {
         override val supportsLatest = false
         override fun getMangaUrl(manga: SManga) = baseUrl + manga.url
 
-        fun getCommentFeeds() = """[{"key":"comments","label":"Comments","scopes":["manga"]}]"""
-        suspend fun getComments(request: String) = """{"comments":[{"id":"1","body":"hi","author":"Ann"}]}"""
+        val supportsComments = true
+        suspend fun fetchCommentList(manga: SManga, chapter: SChapter?, page: String?) =
+            CommentsPage(listOf(Comment("1", "Ann", "hi")), null)
 
         override suspend fun getPopularManga(page: Int): MangasPage = error("unused")
         override suspend fun getLatestUpdates(page: Int): MangasPage = error("unused")

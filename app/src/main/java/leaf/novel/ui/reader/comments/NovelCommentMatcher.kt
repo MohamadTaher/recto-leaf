@@ -50,7 +50,7 @@ class NovelCommentMatcher(
 
     /** Whether [primary] or any other source could have comments for [scope], without asking a site. */
     suspend fun offers(primary: Source, scope: NovelCommentScope): Boolean =
-        (sources() + primary).any { (it as? NovelCommentSource)?.serves(scope) == true }
+        (sources() + primary).any { ExtensionComments.of(it)?.serves(scope) == true }
 
     /** One lock per chapter list, so the reader's prefetch cannot fetch the same long list three times. */
     private val locks = ConcurrentHashMap<ChaptersKey, Mutex>()
