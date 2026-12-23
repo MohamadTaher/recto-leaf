@@ -265,7 +265,7 @@ class NovelComments(
     fun bind(source: Source?, manga: Manga?) {
         primarySource = source
         primaryNovel = manga?.toSManga()
-        val own = source as? NovelCommentSource
+        val own = source?.let(ExtensionComments::of)
         val ownNovel = primaryNovel
         origins = if (own != null && ownNovel != null) {
             listOf(Origin(own, ownNovel, own = true)).filter { it.feeds.isNotEmpty() }
@@ -1045,7 +1045,7 @@ class NovelComments(
      */
     fun verification(): NovelCommentVerification? {
         val origin = failedOrigin ?: origins.firstOrNull() ?: return null
-        val source = origin.source as? HttpSource ?: return null
+        val source = origin.site ?: return null
         val url = runCatching { source.getMangaUrl(origin.novel) }.getOrNull() ?: source.baseUrl
         return NovelCommentVerification(sourceId = source.id, name = source.name, url = url)
     }
@@ -1056,7 +1056,7 @@ class NovelComments(
      */
     fun page(comment: NovelComment): NovelCommentVerification? {
         val drain = drainOf(comment.id) ?: return null
-        val source = drain.origin.source as? HttpSource ?: return null
+        val source = drain.origin.site ?: return null
         val target = drain.target
         val url = comment.permalink
             ?: target?.chapter?.let { runCatching { source.getChapterUrl(it) }.getOrNull() }
@@ -1070,7 +1070,7 @@ class NovelComments(
      * Referer. Read off the id's tag rather than [drainOf], because a chapter ahead is not on screen.
      */
     fun referer(comment: NovelComment): String? {
-        val url = (originOf(comment)?.source as? HttpSource)?.baseUrl?.toHttpUrlOrNull() ?: return null
+        val url = originOf(comment)?.site?.baseUrl?.toHttpUrlOrNull() ?: return null
         return "${url.scheme}://${url.host}/"
     }
 
@@ -1126,6 +1126,9 @@ class NovelComments(
          * is the better shape anyway, and more so the more extensions are installed.
          */
         val lock = Mutex()
+
+        /** The site itself, to open in a browser, from behind whatever speaks comments for it. */
+        val site: HttpSource? = ((source as? ExtensionComments)?.extension ?: source) as? HttpSource
 
         private val declared = (source as? NovelCommentFeedSource)?.commentFeeds.orEmpty()
             .filter { commentScope in it.capabilities.scopes }
